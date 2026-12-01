@@ -112,6 +112,10 @@ func validateWithType(typ DataType, schema Property, data any) bool {
 					if enumInt, ok := enumValue.(int); ok {
 						return value == float64(enumInt)
 					}
+					// enum tags on unsigned integer fields are parsed as uint64
+					if enumUint, ok := enumValue.(uint64); ok {
+						return value >= 0 && value == float64(enumUint)
+					}
 					return false
 				})
 			}
