@@ -463,6 +463,29 @@ func TestVerifyAndUnmarshal(t *testing.T) {
 	}
 }
 
+func TestVerifyAndUnmarshal_uintEnum(t *testing.T) {
+	type listPageRequest struct {
+		PageSize uint `json:"page_size" enum:"10,20,50"`
+	}
+	if _, err := generateSchemaFromReqStruct(listPageRequest{}); err != nil {
+		t.Fatal(err)
+	}
+
+	var req listPageRequest
+	if err := VerifyAndUnmarshal(json.RawMessage(`{"page_size":20}`), &req); err != nil {
+		t.Fatalf("VerifyAndUnmarshal() error = %v, want nil", err)
+	}
+	if req.PageSize != 20 {
+		t.Fatalf("PageSize = %d, want 20", req.PageSize)
+	}
+
+	for _, content := range []string{`{"page_size":30}`, `{"page_size":-10}`, `{"page_size":20.5}`} {
+		if err := VerifyAndUnmarshal(json.RawMessage(content), &listPageRequest{}); err == nil {
+			t.Errorf("VerifyAndUnmarshal(%s) error = nil, want error", content)
+		}
+	}
+}
+
 func TestInputSchema_JSON_unionType(t *testing.T) {
 	const payload = `{"type":"object","properties":{"x":{"type":["string","number"]}}}`
 	var schema InputSchema
