@@ -463,6 +463,75 @@ func TestVerifyAndUnmarshal(t *testing.T) {
 	}
 }
 
+func TestVerifyAndUnmarshal_uintEnum(t *testing.T) {
+	type listPageRequest struct {
+		PageSize uint `json:"page_size" enum:"10,20,50"`
+	}
+	if _, err := generateSchemaFromReqStruct(listPageRequest{}); err != nil {
+		t.Fatal(err)
+	}
+
+	var req listPageRequest
+	if err := VerifyAndUnmarshal(json.RawMessage(`{"page_size":20}`), &req); err != nil {
+		t.Fatalf("VerifyAndUnmarshal() error = %v, want nil", err)
+	}
+	if req.PageSize != 20 {
+		t.Fatalf("PageSize = %d, want 20", req.PageSize)
+	}
+
+	for _, content := range []string{`{"page_size":30}`, `{"page_size":-10}`, `{"page_size":20.5}`} {
+		if err := VerifyAndUnmarshal(json.RawMessage(content), &listPageRequest{}); err == nil {
+			t.Errorf("VerifyAndUnmarshal(%s) error = nil, want error", content)
+		}
+	}
+}
+
+func TestVerifyAndUnmarshal_largeIntegerEnum(t *testing.T) {
+	// The values around 2^53 can't all be told apart as float64, so the enum
+	// check must compare the integers exactly.
+	type uintRequest struct {
+		Value uint64 `json:"value" enum:"9007199254740992,18446744073709551615"`
+	}
+	type intRequest struct {
+		Value int64 `json:"value" enum:"9007199254740993,-9007199254740993"`
+	}
+	for _, req := range []any{uintRequest{}, intRequest{}} {
+		if _, err := generateSchemaFromReqStruct(req); err != nil {
+			t.Fatal(err)
+		}
+	}
+
+	tests := []struct {
+		content string
+		v       any
+		wantErr bool
+	}{
+		{`{"value":9007199254740992}`, &uintRequest{}, false},
+		{`{"value":18446744073709551615}`, &uintRequest{}, false},
+		{`{"value":9007199254740993}`, &uintRequest{}, true},
+		{`{"value":18446744073709551614}`, &uintRequest{}, true},
+		{`{"value":-9007199254740992}`, &uintRequest{}, true},
+		{`{"value":9007199254740993}`, &intRequest{}, false},
+		{`{"value":-9007199254740993}`, &intRequest{}, false},
+		{`{"value":9007199254740992}`, &intRequest{}, true},
+		{`{"value":-9007199254740994}`, &intRequest{}, true},
+	}
+	for _, tt := range tests {
+		err := VerifyAndUnmarshal(json.RawMessage(tt.content), tt.v)
+		if (err != nil) != tt.wantErr {
+			t.Errorf("VerifyAndUnmarshal(%s) into %T error = %v, wantErr %v", tt.content, tt.v, err, tt.wantErr)
+		}
+	}
+
+	var req uintRequest
+	if err := VerifyAndUnmarshal(json.RawMessage(`{"value":18446744073709551615}`), &req); err != nil {
+		t.Fatal(err)
+	}
+	if req.Value != 18446744073709551615 {
+		t.Fatalf("Value = %d, want 18446744073709551615", req.Value)
+	}
+}
+
 func TestInputSchema_JSON_unionType(t *testing.T) {
 	const payload = `{"type":"object","properties":{"x":{"type":["string","number"]}}}`
 	var schema InputSchema
