@@ -30,6 +30,15 @@ type SessionIDForReturn struct {
 
 type StreamableHTTPServerTransportOption func(*streamableHTTPServerTransport)
 
+// WithStreamableHTTPServerTransportOptionDisableLocalhostProtection disables the default loopback Host check.
+// Only use this behind a trusted proxy or middleware that validates Host itself.
+// POST requests must still use Content-Type: application/json.
+func WithStreamableHTTPServerTransportOptionDisableLocalhostProtection(disable bool) StreamableHTTPServerTransportOption {
+	return func(t *streamableHTTPServerTransport) {
+		t.disableLocalhostProtection = disable
+	}
+}
+
 func WithStreamableHTTPServerTransportOptionLogger(logger pkg.Logger) StreamableHTTPServerTransportOption {
 	return func(t *streamableHTTPServerTransport) {
 		t.logger = logger
@@ -49,6 +58,15 @@ func WithStreamableHTTPServerTransportOptionStateMode(mode StateMode) Streamable
 }
 
 type StreamableHTTPServerTransportAndHandlerOption func(*streamableHTTPServerTransport)
+
+// WithStreamableHTTPServerTransportAndHandlerOptionDisableLocalhostProtection disables the default loopback Host check.
+// Only use this behind a trusted proxy or middleware that validates Host itself.
+// POST requests must still use Content-Type: application/json.
+func WithStreamableHTTPServerTransportAndHandlerOptionDisableLocalhostProtection(disable bool) StreamableHTTPServerTransportAndHandlerOption {
+	return func(t *streamableHTTPServerTransport) {
+		t.disableLocalhostProtection = disable
+	}
+}
 
 func WithStreamableHTTPServerTransportAndHandlerOptionLogger(logger pkg.Logger) StreamableHTTPServerTransportAndHandlerOption {
 	return func(t *streamableHTTPServerTransport) {
@@ -78,8 +96,9 @@ type streamableHTTPServerTransport struct {
 	sessionManager sessionManager
 
 	// options
-	logger      pkg.Logger
-	mcpEndpoint string // The single MCP endpoint path
+	disableLocalhostProtection bool
+	logger                     pkg.Logger
+	mcpEndpoint                string // The single MCP endpoint path
 }
 
 type StreamableHTTPHandler struct {
@@ -184,6 +203,9 @@ func (t *streamableHTTPServerTransport) handleMCPEndpoint(w http.ResponseWriter,
 	defer pkg.RecoverWithFunc(func(_ any) {
 		t.writeError(w, http.StatusInternalServerError, "Internal server error")
 	})
+	if !validateHTTPRequest(w, r, t.disableLocalhostProtection) {
+		return
+	}
 
 	switch r.Method {
 	case http.MethodPost:

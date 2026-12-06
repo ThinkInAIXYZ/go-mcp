@@ -116,7 +116,7 @@ func main() {
 	if err != nil {
 		log.Fatalf("Failed to create MCP server: %v", err)
 	}
-	
+
 	// Optional: Global middleware (variadic - multiple middleware supported)
 	// mcpServer.Use(
 	// 	LoggingMiddleware,
@@ -231,6 +231,10 @@ Currently supported transport methods:
 - **Stdio**: Standard input/output stream-based, suitable for local inter-process communication
 
 The transport layer uses a unified interface abstraction, making it simple to add new transport methods (like Streamable HTTP, WebSocket, gRPC) without affecting upper-layer code.
+
+## HTTP security
+
+HTTP transports protect loopback connections against DNS rebinding and require JSON POST requests. See [HTTP security and migration](docs/http-security.md) for reverse proxies, custom clients, and optional Origin validation.
 
 ## 🤝 Contributing
 
