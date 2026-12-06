@@ -17,6 +17,15 @@ import (
 
 type SSEServerTransportOption func(*sseServerTransport)
 
+// WithSSEServerTransportOptionDisableLocalhostProtection disables the default loopback Host check.
+// Only use this behind a trusted proxy or middleware that validates Host itself.
+// POST requests must still use Content-Type: application/json.
+func WithSSEServerTransportOptionDisableLocalhostProtection(disable bool) SSEServerTransportOption {
+	return func(t *sseServerTransport) {
+		t.disableLocalhostProtection = disable
+	}
+}
+
 func WithSSEServerTransportOptionLogger(logger pkg.Logger) SSEServerTransportOption {
 	return func(t *sseServerTransport) {
 		t.logger = logger
@@ -42,6 +51,15 @@ func WithSSEServerTransportOptionURLPrefix(urlPrefix string) SSEServerTransportO
 }
 
 type SSEServerTransportAndHandlerOption func(*sseServerTransport)
+
+// WithSSEServerTransportAndHandlerOptionDisableLocalhostProtection disables the default loopback Host check.
+// Only use this behind a trusted proxy or middleware that validates Host itself.
+// POST requests must still use Content-Type: application/json.
+func WithSSEServerTransportAndHandlerOptionDisableLocalhostProtection(disable bool) SSEServerTransportAndHandlerOption {
+	return func(t *sseServerTransport) {
+		t.disableLocalhostProtection = disable
+	}
+}
 
 func WithSSEServerTransportAndHandlerOptionCopyParamKeys(paramsKey []string) SSEServerTransportAndHandlerOption {
 	return func(t *sseServerTransport) {
@@ -74,11 +92,12 @@ type sseServerTransport struct {
 	sessionManager sessionManager
 
 	// options
-	logger        pkg.Logger
-	ssePath       string
-	messagePath   string
-	urlPrefix     string
-	copyParamKeys []string
+	disableLocalhostProtection bool
+	logger                     pkg.Logger
+	ssePath                    string
+	messagePath                string
+	urlPrefix                  string
+	copyParamKeys              []string
 }
 
 type SSEHandler struct {
@@ -210,6 +229,9 @@ func (t *sseServerTransport) handleSSE(w http.ResponseWriter, r *http.Request) {
 	defer pkg.RecoverWithFunc(func(_ any) {
 		t.writeError(w, http.StatusInternalServerError, "Internal server error")
 	})
+	if !validateHTTPRequest(w, r, t.disableLocalhostProtection) {
+		return
+	}
 
 	// Set headers for SSE
 	w.Header().Set("Content-Type", "text/event-stream")
@@ -272,6 +294,9 @@ func (t *sseServerTransport) handleMessage(w http.ResponseWriter, r *http.Reques
 	defer pkg.RecoverWithFunc(func(_ any) {
 		t.writeError(w, http.StatusInternalServerError, "Internal server error")
 	})
+	if !validateHTTPRequest(w, r, t.disableLocalhostProtection) {
+		return
+	}
 
 	if r.Method != http.MethodPost {
 		t.writeError(w, http.StatusMethodNotAllowed, "Method not allowed")

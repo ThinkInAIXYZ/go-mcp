@@ -232,6 +232,10 @@ Go-MCP 采用优雅的三层架构设计：
 
 传输层采用统一的接口抽象，使得新增传输方式（如 Streamable HTTP、WebSocket、gRPC）变得简单直接，且不影响上层代码。
 
+## HTTP 安全
+
+HTTP transport 默认对回环连接进行 Host 校验，并要求 POST 使用 JSON。反向代理、自定义客户端及可选 Origin 校验的配置方式见 [HTTP 安全与升级说明](docs/http-security.md)。
+
 ## 🤝 参与贡献
 
 我们欢迎各种形式的贡献！详情请参阅 [CONTRIBUTING.md](CONTRIBUTING.md)。
