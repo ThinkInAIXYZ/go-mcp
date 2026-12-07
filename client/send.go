@@ -29,6 +29,9 @@ func (client *Client) sendMsgWithRequest(ctx context.Context, requestID protocol
 		if err = client.againInitialization(ctx); err != nil {
 			return err
 		}
+		if err = client.transport.Send(ctx, message); err != nil {
+			return fmt.Errorf("sendRequest: transport send: %w", err)
+		}
 	}
 	return nil
 }
