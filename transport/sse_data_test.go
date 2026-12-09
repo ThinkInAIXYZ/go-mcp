@@ -90,3 +90,45 @@ func TestSSEClientTransport_multilineData(t *testing.T) {
 		})
 	}
 }
+
+func TestSSEClientTransport_defaultMessageEvent(t *testing.T) {
+	tests := []struct {
+		name   string
+		stream string
+		want   []string
+	}{
+		{
+			name:   "data without event field",
+			stream: "data: {\"id\":1}\n\n",
+			want:   []string{`{"id":1}`},
+		},
+		{
+			name:   "event field without data does not carry over",
+			stream: "event: ping\n\ndata: {\"id\":2}\n\n",
+			want:   []string{`{"id":2}`},
+		},
+	}
+	for _, tt := range tests {
+		t.Run(tt.name, func(t *testing.T) {
+			var got []string
+			receiver := NewClientReceiver(func(_ context.Context, msg []byte) error {
+				got = append(got, string(msg))
+				return nil
+			}, nil)
+			client, err := NewSSEClientTransport("http://localhost/sse")
+			if err != nil {
+				t.Fatal(err)
+			}
+			transport := client.(*sseClientTransport)
+			transport.ctx = context.Background()
+			transport.SetReceiver(receiver)
+			err = transport.readSSE(io.NopCloser(strings.NewReader(tt.stream)))
+			if !errors.Is(err, io.EOF) {
+				t.Fatalf("readSSE() = %v, want EOF", err)
+			}
+			if !reflect.DeepEqual(got, tt.want) {
+				t.Errorf("messages = %q, want %q", got, tt.want)
+			}
+		})
+	}
+}
