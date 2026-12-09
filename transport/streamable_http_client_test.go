@@ -2,9 +2,13 @@ package transport
 
 import (
 	"context"
+	"errors"
 	"net/http"
 	"net/http/httptest"
+	"sync/atomic"
 	"testing"
+
+	"github.com/ThinkInAIXYZ/go-mcp/pkg"
 )
 
 func TestStreamableHTTPClientTransport_customHeaders(t *testing.T) {
@@ -61,5 +65,52 @@ func TestStreamableHTTPClientTransport_customHeaders(t *testing.T) {
 				t.Errorf("session ID = %q, want active-session", sessionID)
 			}
 		})
+	}
+}
+
+// A 404 that arrives late for an expired session must not clear the session
+// the client has initialized since.
+func TestStreamableHTTPClientTransport_lateNotFoundKeepsNewSession(t *testing.T) {
+	arrived := make(chan struct{})
+	release := make(chan struct{})
+	var held int32
+	server := httptest.NewServer(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
+		// Hold the first request for session-1 until the client has moved on.
+		if r.Header.Get(sessionIDHeader) == "session-1" && atomic.CompareAndSwapInt32(&held, 0, 1) {
+			close(arrived)
+			<-release
+		}
+		w.WriteHeader(http.StatusNotFound)
+	}))
+	defer server.Close()
+
+	client, err := NewStreamableHTTPClientTransport(server.URL)
+	if err != nil {
+		t.Fatal(err)
+	}
+	transport := client.(*streamableHTTPClientTransport)
+	defer transport.cancel()
+	transport.sessionID.Store("session-1")
+
+	msg := []byte(`{"jsonrpc":"2.0","id":1,"method":"tools/list"}`)
+	late := make(chan error, 1)
+	go func() {
+		late <- transport.Send(context.Background(), msg)
+	}()
+	<-arrived
+
+	// Another request gets its 404 first, and the client initializes session-2.
+	if err = transport.Send(context.Background(), msg); !errors.Is(err, pkg.ErrSessionClosed) {
+		close(release)
+		t.Fatalf("Send with the expired session: err = %v, want %v", err, pkg.ErrSessionClosed)
+	}
+	transport.sessionID.Store("session-2")
+
+	close(release)
+	if err = <-late; !errors.Is(err, pkg.ErrSessionClosed) {
+		t.Fatalf("late Send: err = %v, want %v", err, pkg.ErrSessionClosed)
+	}
+	if got := transport.sessionID.Load(); got != "session-2" {
+		t.Fatalf("session ID after the late 404 = %q, want %q", got, "session-2")
 	}
 }
