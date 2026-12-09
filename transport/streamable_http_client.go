@@ -129,9 +129,9 @@ func (t *streamableHTTPClientTransport) Send(ctx context.Context, msg Message) e
 		if sentSessionID := req.Header.Get(sessionIDHeader); sentSessionID != "" && resp.StatusCode == http.StatusNotFound {
 			// The server no longer knows this session: forget it, so that the
 			// next InitializeRequest starts a new session without the old ID.
-			if t.sessionID.Load() == sentSessionID {
-				t.sessionID.Store("")
-			}
+			// Compare and clear in one step, so a late 404 for the old session
+			// cannot erase a session initialized since.
+			t.sessionID.CompareAndSwap(sentSessionID, "")
 			return pkg.ErrSessionClosed
 		}
 		body, err := io.ReadAll(resp.Body)
