@@ -37,3 +37,9 @@ func (b *AtomicString) Store(value string) {
 func (b *AtomicString) Load() string {
 	return b.b.Load().(string)
 }
+
+// CompareAndSwap stores value only if the current value is old, and reports
+// whether it did.
+func (b *AtomicString) CompareAndSwap(old, value string) bool {
+	return b.b.CompareAndSwap(old, value)
+}
