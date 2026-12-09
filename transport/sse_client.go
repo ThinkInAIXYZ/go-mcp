@@ -173,8 +173,8 @@ func (t *sseClientTransport) readSSE(reader io.ReadCloser) error {
 		if err != nil {
 			if err == io.EOF {
 				// Process any pending event before exit
-				if event != "" && data != "" {
-					t.handleSSEEvent(event, strings.TrimSuffix(data, "\n"))
+				if data != "" {
+					t.handleSSEEvent(sseEventType(event), strings.TrimSuffix(data, "\n"))
 				}
 			}
 			select {
@@ -188,12 +188,12 @@ func (t *sseClientTransport) readSSE(reader io.ReadCloser) error {
 		// Remove only newline markers
 		line = strings.TrimRight(line, "\r\n")
 		if line == "" {
-			// Empty line means end of event
-			if event != "" && data != "" {
-				t.handleSSEEvent(event, strings.TrimSuffix(data, "\n"))
-				event = ""
-				data = ""
+			// Empty line means end of event; its type does not carry over
+			if data != "" {
+				t.handleSSEEvent(sseEventType(event), strings.TrimSuffix(data, "\n"))
 			}
+			event = ""
+			data = ""
 			continue
 		}
 
@@ -203,6 +203,14 @@ func (t *sseClientTransport) readSSE(reader io.ReadCloser) error {
 			data += strings.TrimPrefix(strings.TrimPrefix(line, "data:"), " ") + "\n"
 		}
 	}
+}
+
+// sseEventType returns the type of an event: "message" when it has no event field.
+func sseEventType(event string) string {
+	if event == "" {
+		return "message"
+	}
+	return event
 }
 
 // handleSSEEvent processes SSE events based on their type.
