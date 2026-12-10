@@ -292,32 +292,33 @@ func (t *streamableHTTPServerTransport) handlePost(w http.ResponseWriter, r *htt
 	w.WriteHeader(http.StatusOK)
 	flusher.Flush()
 
-	go func() {
-		defer pkg.Recover()
+	// The heartbeat is written from this goroutine too: a ResponseWriter is not safe for
+	// concurrent use, and must not be written after the handler returns.
+	ticker := time.NewTicker(10 * time.Second)
+	defer ticker.Stop()
 
-		ticker := time.NewTicker(10 * time.Second)
-		defer ticker.Stop()
-
-		for {
-			select {
-			case <-ctx.Done():
+	heartbeat, done := ticker.C, ctx.Done()
+	for {
+		select {
+		case msg, ok := <-outputMsgCh:
+			if !ok {
 				return
-			case <-ticker.C:
-				if _, e := fmt.Fprintf(w, " : heartbeat\n\n"); e != nil {
-					t.logger.Errorf("Failed to write heartbeat: %v", e)
-					continue
-				}
-				flusher.Flush()
 			}
+			if _, err = fmt.Fprintf(w, "data: %s\n\n", msg); err != nil {
+				t.logger.Errorf("Failed to write message: %v", err)
+				continue
+			}
+			flusher.Flush()
+		case <-heartbeat:
+			if _, err = fmt.Fprintf(w, " : heartbeat\n\n"); err != nil {
+				t.logger.Errorf("Failed to write heartbeat: %v", err)
+				continue
+			}
+			flusher.Flush()
+		case <-done:
+			// The request context ended: stop the heartbeat, keep draining outputMsgCh as before.
+			heartbeat, done = nil, nil
 		}
-	}()
-
-	for msg := range outputMsgCh {
-		if _, err = fmt.Fprintf(w, "data: %s\n\n", msg); err != nil {
-			t.logger.Errorf("Failed to write message: %v", err)
-			continue
-		}
-		flusher.Flush()
 	}
 }
 
