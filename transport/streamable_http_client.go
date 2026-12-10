@@ -101,7 +101,23 @@ func (t *streamableHTTPClientTransport) Start() error {
 }
 
 func (t *streamableHTTPClientTransport) Send(ctx context.Context, msg Message) error {
-	req, err := http.NewRequestWithContext(t.ctx, http.MethodPost, t.serverURL.String(), bytes.NewReader(msg))
+	// The request follows the caller's ctx, and still ends when the transport is closed.
+	reqCtx, cancel := context.WithCancel(ctx)
+	go func() {
+		select {
+		case <-t.ctx.Done():
+			cancel()
+		case <-reqCtx.Done():
+		}
+	}()
+	cancelOnReturn := true
+	defer func() {
+		if cancelOnReturn {
+			cancel()
+		}
+	}()
+
+	req, err := http.NewRequestWithContext(reqCtx, http.MethodPost, t.serverURL.String(), bytes.NewReader(msg))
 	if err != nil {
 		return fmt.Errorf("failed to create request: %w", err)
 	}
@@ -154,13 +170,15 @@ func (t *streamableHTTPClientTransport) Send(ctx context.Context, msg Message) e
 	// Handle different response types
 	switch {
 	case strings.HasPrefix(contentType, "text/event-stream"):
+		cancelOnReturn = false // the stream below ends the request
 		go func() {
 			defer pkg.Recover()
+			defer cancel()
 
 			t.sseInFlyConnect.Add(1)
 			defer t.sseInFlyConnect.Done()
 
-			t.handleSSEStream(resp.Body)
+			t.handleSSEStream(reqCtx, resp.Body)
 		}()
 		return nil
 	case strings.HasPrefix(contentType, "application/json"):
@@ -231,12 +249,12 @@ func (t *streamableHTTPClientTransport) startSSEStream() {
 				}
 			}
 
-			t.handleSSEStream(resp.Body)
+			t.handleSSEStream(t.ctx, resp.Body)
 		}
 	}
 }
 
-func (t *streamableHTTPClientTransport) handleSSEStream(reader io.ReadCloser) {
+func (t *streamableHTTPClientTransport) handleSSEStream(ctx context.Context, reader io.ReadCloser) {
 	defer reader.Close()
 
 	br := bufio.NewReader(reader)
@@ -253,7 +271,7 @@ func (t *streamableHTTPClientTransport) handleSSEStream(reader io.ReadCloser) {
 				break
 			}
 			select {
-			case <-t.ctx.Done():
+			case <-ctx.Done():
 				return
 			default:
 				t.logger.Errorf("SSE stream error: %v", err)

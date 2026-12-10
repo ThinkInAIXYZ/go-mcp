@@ -80,7 +80,7 @@ func TestSSEClientTransport_multilineData(t *testing.T) {
 						transport := client.(*streamableHTTPClientTransport)
 						defer transport.cancel()
 						transport.SetReceiver(receiver)
-						transport.handleSSEStream(io.NopCloser(strings.NewReader(tt.stream)))
+						transport.handleSSEStream(transport.ctx, io.NopCloser(strings.NewReader(tt.stream)))
 					}
 					if !reflect.DeepEqual(got, tt.want) {
 						t.Errorf("messages = %q, want %q", got, tt.want)
