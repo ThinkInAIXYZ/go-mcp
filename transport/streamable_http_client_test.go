@@ -7,6 +7,7 @@ import (
 	"net/http/httptest"
 	"sync/atomic"
 	"testing"
+	"time"
 
 	"github.com/ThinkInAIXYZ/go-mcp/pkg"
 )
@@ -112,5 +113,38 @@ func TestStreamableHTTPClientTransport_lateNotFoundKeepsNewSession(t *testing.T)
 	}
 	if got := transport.sessionID.Load(); got != "session-2" {
 		t.Fatalf("session ID after the late 404 = %q, want %q", got, "session-2")
+	}
+}
+
+// Send must return when the caller's context ends, even if the server never answers.
+func TestStreamableHTTPClientTransport_sendHonorsCallerContext(t *testing.T) {
+	release := make(chan struct{})
+	server := httptest.NewServer(http.HandlerFunc(func(_ http.ResponseWriter, _ *http.Request) {
+		<-release // the server does not answer until the test ends
+	}))
+	defer server.Close()
+	defer close(release)
+
+	client, err := NewStreamableHTTPClientTransport(server.URL)
+	if err != nil {
+		t.Fatal(err)
+	}
+	transport := client.(*streamableHTTPClientTransport)
+	defer transport.cancel()
+
+	ctx, cancel := context.WithTimeout(context.Background(), 100*time.Millisecond)
+	defer cancel()
+	done := make(chan error, 1)
+	go func() {
+		done <- transport.Send(ctx, Message(`{"jsonrpc":"2.0","id":1,"method":"tools/list"}`))
+	}()
+
+	select {
+	case err = <-done:
+		if !errors.Is(err, context.DeadlineExceeded) {
+			t.Fatalf("Send: err = %v, want %v", err, context.DeadlineExceeded)
+		}
+	case <-time.After(5 * time.Second):
+		t.Fatal("Send still blocked 5s after its 100ms context deadline")
 	}
 }
