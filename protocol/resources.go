@@ -61,21 +61,11 @@ func (r *ReadResourceResult) UnmarshalJSON(data []byte) error {
 
 	r.Contents = make([]ResourceContents, len(aux.Contents))
 	for i, content := range aux.Contents {
-		// Try to unmarshal content as TextResourceContents first
-		var textContent *TextResourceContents
-		if err := pkg.JSONUnmarshal(content, &textContent); err == nil {
-			r.Contents[i] = textContent
-			continue
+		c, err := unmarshalResourceContents(content)
+		if err != nil {
+			return fmt.Errorf("contents[%d]: %w", i, err)
 		}
-
-		// Try to unmarshal content as BlobResourceContents
-		var blobContent *BlobResourceContents
-		if err := pkg.JSONUnmarshal(content, &blobContent); err == nil {
-			r.Contents[i] = blobContent
-			continue
-		}
-
-		return fmt.Errorf("unknown content type at index %d", i)
+		r.Contents[i] = c
 	}
 
 	return nil
@@ -242,6 +232,73 @@ func NewEmbeddedResource(resource ResourceContents, annotations *Annotations) *E
 
 func (i *EmbeddedResource) GetType() string {
 	return "resource"
+}
+
+// UnmarshalJSON implements the json.Unmarshaler interface for EmbeddedResource
+func (i *EmbeddedResource) UnmarshalJSON(data []byte) error {
+	type Alias EmbeddedResource
+	aux := &struct {
+		Resource json.RawMessage `json:"resource"`
+		*Alias
+	}{
+		Alias: (*Alias)(i),
+	}
+	if err := pkg.JSONUnmarshal(data, &aux); err != nil {
+		return err
+	}
+	resource, err := unmarshalResourceContents(aux.Resource)
+	if err != nil {
+		return err
+	}
+	i.Resource = resource
+	return nil
+}
+
+// unmarshalContent decodes a content block into the type its "type" field names.
+// An unknown type is decoded as TextContent.
+func unmarshalContent(data json.RawMessage) (Content, error) {
+	var probe struct {
+		Type string `json:"type"`
+	}
+	if err := pkg.JSONUnmarshal(data, &probe); err != nil {
+		return nil, err
+	}
+	var content Content
+	switch probe.Type {
+	case "image":
+		content = &ImageContent{}
+	case "audio":
+		content = &AudioContent{}
+	case "resource_link":
+		content = &ResourceLink{}
+	case "resource":
+		content = &EmbeddedResource{}
+	default:
+		content = &TextContent{}
+	}
+	if err := pkg.JSONUnmarshal(data, content); err != nil {
+		return nil, err
+	}
+	return content, nil
+}
+
+// unmarshalResourceContents decodes resource contents as BlobResourceContents when
+// they carry a "blob" field, and as TextResourceContents otherwise.
+func unmarshalResourceContents(data json.RawMessage) (ResourceContents, error) {
+	var probe struct {
+		Blob json.RawMessage `json:"blob"`
+	}
+	if err := pkg.JSONUnmarshal(data, &probe); err != nil {
+		return nil, err
+	}
+	var contents ResourceContents = &TextResourceContents{}
+	if probe.Blob != nil {
+		contents = &BlobResourceContents{}
+	}
+	if err := pkg.JSONUnmarshal(data, contents); err != nil {
+		return nil, err
+	}
+	return contents, nil
 }
 
 type ResourceContents interface {
