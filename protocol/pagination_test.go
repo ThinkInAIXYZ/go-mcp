@@ -111,3 +111,65 @@ func PaginationLimitForReflect[T any](allElements []T, cursor Cursor, limit int)
 	}()
 	return elementsToReturn, nextCursor, nil
 }
+
+func listAllPages[T Named](t *testing.T, all []T, limit int) []T {
+	t.Helper()
+	var listed []T
+	var cursor Cursor
+	for page := 0; page <= len(all); page++ {
+		got, next, err := PaginationLimit(all, cursor, limit)
+		if err != nil {
+			t.Fatalf("page %d: %v", page, err)
+		}
+		listed = append(listed, got...)
+		if next == "" {
+			return listed
+		}
+		cursor = next
+	}
+	t.Fatalf("no final page after %d pages", len(all)+1)
+	return nil
+}
+
+func TestPaginationLimitResourcesSharingName(t *testing.T) {
+	cases := []struct {
+		name      string
+		resources []*Resource
+	}{
+		{"same name", []*Resource{
+			{Name: "README.md", URI: "file:///b/README.md"},
+			{Name: "README.md", URI: "file:///a/README.md"},
+			{Name: "main.go", URI: "file:///a/main.go"},
+		}},
+		{"empty name", []*Resource{
+			{Name: "", URI: "file:///c"},
+			{Name: "", URI: "file:///d"},
+			{Name: "main.go", URI: "file:///a/main.go"},
+		}},
+	}
+	for _, tc := range cases {
+		t.Run(tc.name, func(t *testing.T) {
+			seen := map[string]bool{}
+			for _, r := range listAllPages(t, tc.resources, 1) {
+				seen[r.URI] = true
+			}
+			if len(seen) != len(tc.resources) {
+				t.Fatalf("listed %d of %d resources: %v", len(seen), len(tc.resources), seen)
+			}
+		})
+	}
+
+	t.Run("templates", func(t *testing.T) {
+		templates := []*ResourceTemplate{
+			{Name: "file", URITemplate: "file:///a/{path}"},
+			{Name: "file", URITemplate: "file:///b/{path}"},
+		}
+		seen := map[string]bool{}
+		for _, tmpl := range listAllPages(t, templates, 1) {
+			seen[tmpl.URITemplate] = true
+		}
+		if len(seen) != len(templates) {
+			t.Fatalf("listed %d of %d templates: %v", len(seen), len(templates), seen)
+		}
+	})
+}
