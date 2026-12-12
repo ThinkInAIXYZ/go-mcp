@@ -50,7 +50,7 @@ func (server *Server) handleRequestWithListPrompts(rawParams json.RawMessage) (*
 		return nil, pkg.ErrServerNotSupport
 	}
 
-	var request *protocol.ListPromptsRequest
+	var request protocol.ListPromptsRequest
 	if len(rawParams) > 0 {
 		if err := pkg.JSONUnmarshal(rawParams, &request); err != nil {
 			return nil, err
@@ -95,7 +95,7 @@ func (server *Server) handleRequestWithListResources(rawParams json.RawMessage) 
 	if server.capabilities.Resources == nil {
 		return nil, pkg.ErrServerNotSupport
 	}
-	var request *protocol.ListResourcesRequest
+	var request protocol.ListResourcesRequest
 	if len(rawParams) > 0 {
 		if err := pkg.JSONUnmarshal(rawParams, &request); err != nil {
 			return nil, err
@@ -125,7 +125,7 @@ func (server *Server) handleRequestWithListResourceTemplates(rawParams json.RawM
 		return nil, pkg.ErrServerNotSupport
 	}
 
-	var request *protocol.ListResourceTemplatesRequest
+	var request protocol.ListResourceTemplatesRequest
 	if len(rawParams) > 0 {
 		if err := pkg.JSONUnmarshal(rawParams, &request); err != nil {
 			return nil, err
@@ -224,7 +224,7 @@ func (server *Server) handleRequestWithListTools(ctx context.Context, rawParams 
 		return nil, pkg.ErrServerNotSupport
 	}
 
-	request := &protocol.ListToolsRequest{}
+	var request protocol.ListToolsRequest
 	if len(rawParams) > 0 {
 		if err := pkg.JSONUnmarshal(rawParams, &request); err != nil {
 			return nil, err
