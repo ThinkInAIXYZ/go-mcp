@@ -101,6 +101,24 @@ func (s *State) Close() {
 	if s.sendChan != nil {
 		close(s.sendChan)
 	}
+
+	// Stop the work of the requests still running in this session.
+	for _, cancel := range s.clientReqID2cancelFunc.Items() {
+		cancel()
+	}
+}
+
+// hasRequestsInFlight reports whether requests from the client are still running in this session.
+func (s *State) hasRequestsInFlight() bool {
+	return !s.clientReqID2cancelFunc.IsEmpty()
+}
+
+// hasUnsentMessages reports whether messages are waiting in the send queue.
+func (s *State) hasUnsentMessages() bool {
+	s.mu.RLock()
+	defer s.mu.RUnlock()
+
+	return len(s.sendChan) > 0
 }
 
 func (s *State) updateLastActiveAt() {

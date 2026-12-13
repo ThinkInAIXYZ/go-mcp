@@ -131,17 +131,24 @@ func (m *Manager) StartHeartbeatAndCleanInvalidSessions() {
 }
 
 // sweep closes the sessions that are idle for longer than maxIdleTime and those whose client does not answer a ping.
+// A session with requests in flight stays open, because closing it cancels them. It is still pinged: on the legacy SSE
+// transport the ping is what keeps a quiet stream from looking idle to a proxy.
 func (m *Manager) sweep(now time.Time) {
 	m.activeSessions.Range(func(sessionID string, state *State) bool {
-		if m.maxIdleTime != 0 && now.Sub(state.lastActiveAt) > m.maxIdleTime {
+		if m.maxIdleTime != 0 && now.Sub(state.lastActiveAt) > m.maxIdleTime && !state.hasRequestsInFlight() {
 			m.logger.Infof("session expire, session id: %v", sessionID)
 			m.CloseSession(sessionID)
 			return true
 		}
 
+		// No stream is reading the queue: another ping would only pile up behind the messages already waiting.
+		if state.hasRequestsInFlight() && state.hasUnsentMessages() {
+			return true
+		}
+
 		var err error
 		for i := 0; i < 3; i++ {
-			if err = m.detection(context.Background(), sessionID); err == nil {
+			if err = m.detection(context.Background(), sessionID); err == nil || state.hasRequestsInFlight() {
 				return true
 			}
 		}
