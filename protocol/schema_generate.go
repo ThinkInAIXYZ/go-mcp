@@ -124,14 +124,14 @@ func reflectSchemaByObject(t reflect.Type) (*Property, error) {
 	var (
 		properties      = make(map[string]*Property)
 		requiredFields  = make([]string, 0)
-		anonymousFields = make([]reflect.StructField, 0)
+		anonymousFields = make([]reflect.Type, 0)
 	)
 
 	for i := 0; i < t.NumField(); i++ {
 		field := t.Field(i)
 
-		if field.Anonymous {
-			anonymousFields = append(anonymousFields, field)
+		if embedded, ok := embeddedStruct(field); ok {
+			anonymousFields = append(anonymousFields, embedded)
 			continue
 		}
 
@@ -252,8 +252,8 @@ func reflectSchemaByObject(t reflect.Type) (*Property, error) {
 		}
 	}
 
-	for _, field := range anonymousFields {
-		object, err := reflectSchemaByObject(field.Type)
+	for _, embedded := range anonymousFields {
+		object, err := reflectSchemaByObject(embedded)
 		if err != nil {
 			return nil, err
 		}
@@ -272,6 +272,24 @@ func reflectSchemaByObject(t reflect.Type) (*Property, error) {
 		Required:   requiredFields,
 	}
 	return property, nil
+}
+
+// embeddedStruct reports whether field is flattened into its parent the way
+// encoding/json does it: an embedded struct, or pointer to one, with no name in
+// its json tag. It returns the struct type. Other embedded fields are read as
+// ordinary fields, so a tag name makes them one property and "-" skips them.
+func embeddedStruct(field reflect.StructField) (reflect.Type, bool) {
+	if !field.Anonymous {
+		return nil, false
+	}
+	if name, _, _ := strings.Cut(field.Tag.Get("json"), ","); name != "" {
+		return nil, false
+	}
+	t := field.Type
+	if t.Kind() == reflect.Ptr {
+		t = t.Elem()
+	}
+	return t, t.Kind() == reflect.Struct
 }
 
 func reflectSchemaByType(t reflect.Type) (*Property, error) {
