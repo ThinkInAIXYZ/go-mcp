@@ -125,26 +125,30 @@ func (m *Manager) StartHeartbeatAndCleanInvalidSessions() {
 		case <-m.stopHeartbeat:
 			return
 		case <-ticker.C:
-			now := time.Now()
-			m.activeSessions.Range(func(sessionID string, state *State) bool {
-				if m.maxIdleTime != 0 && now.Sub(state.lastActiveAt) > m.maxIdleTime {
-					m.logger.Infof("session expire, session id: %v", sessionID)
-					m.CloseSession(sessionID)
-					return true
-				}
-
-				var err error
-				for i := 0; i < 3; i++ {
-					if err = m.detection(context.Background(), sessionID); err == nil {
-						return true
-					}
-				}
-				m.logger.Infof("session detection fail, session id: %v, fail reason: %+v", sessionID, err)
-				m.CloseSession(sessionID)
-				return true
-			})
+			m.sweep(time.Now())
 		}
 	}
+}
+
+// sweep closes the sessions that are idle for longer than maxIdleTime and those whose client does not answer a ping.
+func (m *Manager) sweep(now time.Time) {
+	m.activeSessions.Range(func(sessionID string, state *State) bool {
+		if m.maxIdleTime != 0 && now.Sub(state.lastActiveAt) > m.maxIdleTime {
+			m.logger.Infof("session expire, session id: %v", sessionID)
+			m.CloseSession(sessionID)
+			return true
+		}
+
+		var err error
+		for i := 0; i < 3; i++ {
+			if err = m.detection(context.Background(), sessionID); err == nil {
+				return true
+			}
+		}
+		m.logger.Infof("session detection fail, session id: %v, fail reason: %+v", sessionID, err)
+		m.CloseSession(sessionID)
+		return true
+	})
 }
 
 func (m *Manager) StopHeartbeat() {
