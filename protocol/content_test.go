@@ -26,6 +26,63 @@ func TestReadResourceResultUnmarshalBlob(t *testing.T) {
 	}
 }
 
+func TestUnmarshalResourceContentsEmptyFields(t *testing.T) {
+	tests := []struct {
+		name     string
+		fields   string
+		wantBlob bool
+		want     string
+	}{
+		{"text, no blob", `"text":"hi"`, false, "hi"},
+		{"text, null blob", `"text":"hi","blob":null`, false, "hi"},
+		{"text, empty blob", `"text":"hi","blob":""`, false, "hi"},
+		{"empty text, no blob", `"text":""`, false, ""},
+		{"empty text, null blob", `"text":"","blob":null`, false, ""},
+		{"empty text, empty blob", `"text":"","blob":""`, true, ""},
+		{"empty text, blob", `"text":"","blob":"AAEC"`, true, "\x00\x01\x02"},
+		{"null text, no blob", `"text":null`, false, ""},
+		{"null text, null blob", `"text":null,"blob":null`, true, ""},
+		{"null text, empty blob", `"text":null,"blob":""`, true, ""},
+		{"null text, blob", `"text":null,"blob":"AAEC"`, true, "\x00\x01\x02"},
+		{"no text, no blob", `"mimeType":"text/plain"`, false, ""},
+		{"no text, null blob", `"blob":null`, true, ""},
+		{"no text, empty blob", `"blob":""`, true, ""},
+	}
+	for _, tt := range tests {
+		t.Run(tt.name, func(t *testing.T) {
+			resource := `{"uri":"file:///a",` + tt.fields + `}`
+
+			var read ReadResourceResult
+			if err := json.Unmarshal([]byte(`{"contents":[`+resource+`]}`), &read); err != nil {
+				t.Fatalf("ReadResourceResult: %v", err)
+			}
+			checkResourceContents(t, "ReadResourceResult", read.Contents[0], tt.wantBlob, tt.want)
+
+			var embedded EmbeddedResource
+			if err := json.Unmarshal([]byte(`{"type":"resource","resource":`+resource+`}`), &embedded); err != nil {
+				t.Fatalf("EmbeddedResource: %v", err)
+			}
+			checkResourceContents(t, "EmbeddedResource", embedded.Resource, tt.wantBlob, tt.want)
+		})
+	}
+}
+
+func checkResourceContents(t *testing.T, reader string, got ResourceContents, wantBlob bool, want string) {
+	t.Helper()
+	switch c := got.(type) {
+	case *TextResourceContents:
+		if wantBlob || c.Text != want {
+			t.Errorf("%s decoded text %q, want blob %t, content %q", reader, c.Text, wantBlob, want)
+		}
+	case *BlobResourceContents:
+		if !wantBlob || string(c.Blob) != want {
+			t.Errorf("%s decoded blob %q, want blob %t, content %q", reader, c.Blob, wantBlob, want)
+		}
+	default:
+		t.Errorf("%s decoded %T", reader, got)
+	}
+}
+
 func TestCallToolResultUnmarshalContentByType(t *testing.T) {
 	data := []byte(`{"content":[` +
 		`{"type":"image","data":"AAEC","mimeType":"image/png"},` +
