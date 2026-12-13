@@ -154,7 +154,7 @@ func (server *Server) receiveRequest(ctx context.Context, sessionID string, requ
 		case errors.Is(err, pkg.ErrRequestInvalid):
 			code = protocol.InvalidRequest
 		case errors.Is(err, pkg.ErrJSONUnmarshal):
-			code = protocol.ParseError
+			code = protocol.InvalidParams
 		default:
 			code = protocol.InternalError
 		}
