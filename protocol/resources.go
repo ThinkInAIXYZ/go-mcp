@@ -283,16 +283,27 @@ func unmarshalContent(data json.RawMessage) (Content, error) {
 }
 
 // unmarshalResourceContents decodes resource contents as BlobResourceContents when
-// they carry a "blob" field, and as TextResourceContents otherwise.
+// they carry a "blob" field, and as TextResourceContents otherwise. A null or empty
+// blob beside a text is the unused field of a sender that writes both: the text is kept.
 func unmarshalResourceContents(data json.RawMessage) (ResourceContents, error) {
 	var probe struct {
-		Blob json.RawMessage `json:"blob"`
+		Text *json.RawMessage `json:"text"`
+		Blob json.RawMessage  `json:"blob"`
 	}
 	if err := pkg.JSONUnmarshal(data, &probe); err != nil {
 		return nil, err
 	}
+	isBlob := probe.Blob != nil
+	if probe.Text != nil {
+		switch string(probe.Blob) {
+		case "null":
+			isBlob = false
+		case `""`:
+			isBlob = string(*probe.Text) == `""` // both empty: nothing is lost, keep the blob
+		}
+	}
 	var contents ResourceContents = &TextResourceContents{}
-	if probe.Blob != nil {
+	if isBlob {
 		contents = &BlobResourceContents{}
 	}
 	if err := pkg.JSONUnmarshal(data, contents); err != nil {
