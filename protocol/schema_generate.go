@@ -146,13 +146,16 @@ func reflectSchemaByObject(t reflect.Type) (*Property, error) {
 		// As in encoding/json, the name is the part before the first comma
 		// (the Go field name when empty) and the rest are options.
 		jsonTag, options, _ := strings.Cut(tag, ",")
-		required := true
+		required, quoted := true, false
 		if jsonTag == "" {
 			jsonTag = field.Name
 		}
 		for _, option := range strings.Split(options, ",") {
-			if option == "omitempty" || option == "omitzero" {
+			switch option {
+			case "omitempty", "omitzero":
 				required = false
+			case "string":
+				quoted = isQuotable(field.Type)
 			}
 		}
 
@@ -254,6 +257,12 @@ func reflectSchemaByObject(t reflect.Type) (*Property, error) {
 				item.Default = defaultValue
 			}
 		}
+
+		if quoted {
+			if err := quoteProperty(item, field.Type); err != nil {
+				return nil, err
+			}
+		}
 	}
 
 	for _, field := range anonymousFields {
@@ -326,4 +335,45 @@ func reflectSchemaByType(t reflect.Type) (*Property, error) {
 	default:
 	}
 	return s, nil
+}
+
+// isQuotable reports whether encoding/json applies the ",string" tag option to a
+// field of type t: a string, number or boolean, or an unnamed pointer to one.
+func isQuotable(t reflect.Type) bool {
+	if t.Kind() == reflect.Ptr && t.Name() == "" {
+		t = t.Elem()
+	}
+	switch t.Kind() {
+	case reflect.String, reflect.Bool, reflect.Float32, reflect.Float64,
+		reflect.Int, reflect.Int8, reflect.Int16, reflect.Int32, reflect.Int64,
+		reflect.Uint, reflect.Uint8, reflect.Uint16, reflect.Uint32, reflect.Uint64:
+		return true
+	default:
+		return false
+	}
+}
+
+// quoteProperty rewrites the property of a field with the ",string" option,
+// which encoding/json reads from a JSON string holding the value's JSON text:
+// the type becomes string, and the enum and default values become that text.
+func quoteProperty(item *Property, t reflect.Type) error {
+	item.Type = PropertyType{String}
+	for i, value := range item.Enum {
+		text, err := json.Marshal(value)
+		if err != nil {
+			return err
+		}
+		item.Enum[i] = string(text)
+	}
+	// the default of a pointer field is kept as the tag text, which is already
+	// the JSON text of a number or a boolean
+	if item.Default == nil || (t.Kind() == reflect.Ptr && t.Elem().Kind() != reflect.String) {
+		return nil
+	}
+	text, err := json.Marshal(item.Default)
+	if err != nil {
+		return err
+	}
+	item.Default = string(text)
+	return nil
 }
