@@ -98,7 +98,7 @@ func (client *Client) receiveRequest(ctx context.Context, request *protocol.JSON
 		case errors.Is(err, pkg.ErrRequestInvalid):
 			return client.sendMsgWithError(ctx, request.ID, protocol.InvalidRequest, err.Error())
 		case errors.Is(err, pkg.ErrJSONUnmarshal):
-			return client.sendMsgWithError(ctx, request.ID, protocol.ParseError, err.Error())
+			return client.sendMsgWithError(ctx, request.ID, protocol.InvalidParams, err.Error())
 		default:
 			return client.sendMsgWithError(ctx, request.ID, protocol.InternalError, err.Error())
 		}
