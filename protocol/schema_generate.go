@@ -139,17 +139,21 @@ func reflectSchemaByObject(t reflect.Type) (*Property, error) {
 			continue
 		}
 
-		jsonTag := field.Tag.Get("json")
-		if jsonTag == "-" {
+		tag := field.Tag.Get("json")
+		if tag == "-" {
 			continue
 		}
+		// As in encoding/json, the name is the part before the first comma
+		// (the Go field name when empty) and the rest are options.
+		jsonTag, options, _ := strings.Cut(tag, ",")
 		required := true
 		if jsonTag == "" {
 			jsonTag = field.Name
 		}
-		if strings.HasSuffix(jsonTag, ",omitempty") {
-			jsonTag = strings.TrimSuffix(jsonTag, ",omitempty")
-			required = false
+		for _, option := range strings.Split(options, ",") {
+			if option == "omitempty" || option == "omitzero" {
+				required = false
+			}
 		}
 
 		item, err := reflectSchemaByType(field.Type)
