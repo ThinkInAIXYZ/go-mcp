@@ -1,11 +1,13 @@
 package protocol
 
 import (
+	"encoding"
 	"encoding/json"
 	"fmt"
 	"reflect"
 	"strconv"
 	"strings"
+	"time"
 
 	"github.com/ThinkInAIXYZ/go-mcp/pkg"
 )
@@ -317,6 +319,11 @@ func reflectSchemaByType(t reflect.Type, path map[reflect.Type]bool) (*Property,
 
 	s := &Property{}
 
+	if isTextValue(t) {
+		s.Type = PropertyType{String}
+		return s, nil
+	}
+
 	switch t.Kind() {
 	case reflect.String:
 		s.Type = PropertyType{String}
@@ -362,6 +369,31 @@ func reflectSchemaByType(t reflect.Type, path map[reflect.Type]bool) (*Property,
 	default:
 	}
 	return s, nil
+}
+
+var (
+	timeType            = reflect.TypeOf(time.Time{})
+	jsonMarshalerType   = reflect.TypeOf((*json.Marshaler)(nil)).Elem()
+	jsonUnmarshalerType = reflect.TypeOf((*json.Unmarshaler)(nil)).Elem()
+	textMarshalerType   = reflect.TypeOf((*encoding.TextMarshaler)(nil)).Elem()
+	textUnmarshalerType = reflect.TypeOf((*encoding.TextUnmarshaler)(nil)).Elem()
+)
+
+// isTextValue reports whether encoding/json reads t from a JSON string although
+// its kind is not string: time.Time, and types such as net.IP, netip.Addr or a
+// UUID array that convert themselves with MarshalText and UnmarshalText. Reading
+// them by kind advertises an object or an array that the decoder then rejects.
+// A type with its own MarshalJSON or UnmarshalJSON can produce any JSON, so it
+// keeps the schema of its kind.
+func isTextValue(t reflect.Type) bool {
+	if t == timeType {
+		return true
+	}
+	p := reflect.PointerTo(t)
+	if p.Implements(jsonMarshalerType) || p.Implements(jsonUnmarshalerType) {
+		return false
+	}
+	return p.Implements(textMarshalerType) && p.Implements(textUnmarshalerType)
 }
 
 // isQuotable reports whether encoding/json applies the ",string" tag option to a
