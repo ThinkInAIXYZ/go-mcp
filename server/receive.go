@@ -149,7 +149,7 @@ func (server *Server) receiveRequest(ctx context.Context, sessionID string, requ
 	if err != nil {
 		var code int
 		switch {
-		case errors.Is(err, pkg.ErrMethodNotSupport):
+		case errors.Is(err, pkg.ErrMethodNotSupport), errors.Is(err, errCapabilityNotDeclared):
 			code = protocol.MethodNotFound
 		case errors.Is(err, pkg.ErrRequestInvalid):
 			code = protocol.InvalidRequest
