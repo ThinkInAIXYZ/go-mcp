@@ -5,6 +5,8 @@ import (
 	"fmt"
 	"net"
 	"net/netip"
+	"reflect"
+	"strconv"
 	"testing"
 	"time"
 )
@@ -82,5 +84,47 @@ func TestGenerateSchemaFromReqStructTextValues(t *testing.T) {
 	// The old shapes are not valid arguments any more.
 	if err := VerifyAndUnmarshal([]byte(`{"at":{},"window":[],"ip":[192,0,2,1],"addr":"::1","id":"00","custom":{"Value":1}}`), &req); err == nil {
 		t.Error("VerifyAndUnmarshal() accepted an object for a time.Time and an array for a net.IP")
+	}
+}
+
+// levelText is an int written as decimal text, so enum and default tags are the
+// text that encoding/json reads, not numbers.
+type levelText int
+
+func (l levelText) MarshalText() ([]byte, error) { return []byte(strconv.Itoa(int(l))), nil }
+
+func (l *levelText) UnmarshalText(text []byte) error {
+	n, err := strconv.Atoi(string(text))
+	*l = levelText(n)
+	return err
+}
+
+type textValueTagsRequest struct {
+	Level levelText  `json:"level" enum:"1,2" default:"1"`
+	Next  *levelText `json:"next,omitempty" enum:"3,4" default:"3"`
+}
+
+// A text value with enum and default tags was a string schema holding the
+// numbers 1 and 2, which rejected the very strings encoding/json round-trips.
+func TestGenerateSchemaFromReqStructTextValueEnumAndDefault(t *testing.T) {
+	schema, err := generateSchemaFromReqStruct(textValueTagsRequest{})
+	if err != nil {
+		t.Fatalf("generateSchemaFromReqStruct() error = %v", err)
+	}
+	level := schema.Properties["level"]
+	if len(level.Type) != 1 || level.Type[0] != String || !reflect.DeepEqual(level.Enum, []any{"1", "2"}) || level.Default != "1" {
+		t.Errorf("level = %+v, want string enum [\"1\" \"2\"] default \"1\"", level)
+	}
+	next := schema.Properties["next"]
+	if !reflect.DeepEqual(next.Enum, []any{"3", "4"}) || next.Default != "3" {
+		t.Errorf("next = %+v, want enum [\"3\" \"4\"] default \"3\"", next)
+	}
+
+	var req textValueTagsRequest
+	if err := VerifyAndUnmarshal([]byte(`{"level":"2","next":"4"}`), &req); err != nil {
+		t.Fatalf("VerifyAndUnmarshal() error = %v", err)
+	}
+	if req.Level != 2 || req.Next == nil || *req.Next != 4 {
+		t.Errorf("Level = %v, Next = %v", req.Level, req.Next)
 	}
 }
