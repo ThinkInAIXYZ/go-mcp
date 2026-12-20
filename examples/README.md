@@ -8,3 +8,11 @@ References: https://github.com/ThinkInAIXYZ/mcp-servers
 ```bash
 FLOO_KEY=<your Floo API key> go run ./examples/floo_client
 ```
+
+## Health Vietnam client
+
+[`health_vietnam_client`](./health_vietnam_client) connects to the public, zero-auth [Health Vietnam](https://healthvietnam.com/ai-agent) MCP server over Streamable HTTP and lists its 12 read-only clinical knowledge, calculator, medical directory, and healthcare career tools. Outputs are informational only (zero-PHI; no API key required).
+
+```bash
+go run ./examples/health_vietnam_client
+```
