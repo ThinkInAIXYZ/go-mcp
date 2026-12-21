@@ -1,11 +1,16 @@
 package transport
 
 import (
+	"bufio"
+	"context"
 	"fmt"
 	"log"
 	"net"
 	"net/http"
+	"net/http/httptest"
 	"net/url"
+	"reflect"
+	"strings"
 	"testing"
 	"time"
 
@@ -218,5 +223,56 @@ func Test_sseClientTransport_handleSSEEvent(t1 *testing.T) {
 				t1.Errorf("handleSSEEvent() = %v, want %v", t.messageEndpoint.String(), tt.want)
 			}
 		})
+	}
+}
+
+func TestSSEHandler_endpointEscapesCopiedParams(t *testing.T) {
+	const userID = "a+b&user_id=admin c%"
+
+	svr, handler, err := NewSSEServerTransportAndHandler("/message",
+		WithSSEServerTransportAndHandlerOptionCopyParamKeys([]string{"user_id"}))
+	if err != nil {
+		t.Fatalf("NewSSEServerTransportAndHandler failed: %v", err)
+	}
+	svr.SetSessionManager(newMockSessionManager())
+
+	httpSvr := httptest.NewServer(handler.HandleSSE())
+	defer httpSvr.Close()
+
+	ctx, cancel := context.WithCancel(context.Background())
+	defer cancel()
+
+	req, err := http.NewRequestWithContext(ctx, http.MethodGet, httpSvr.URL+"?user_id="+url.QueryEscape(userID), nil)
+	if err != nil {
+		t.Fatal(err)
+	}
+	resp, err := http.DefaultClient.Do(req)
+	if err != nil {
+		t.Fatal(err)
+	}
+	defer resp.Body.Close()
+
+	var data string
+	scanner := bufio.NewScanner(resp.Body)
+	for scanner.Scan() {
+		if line := scanner.Text(); strings.HasPrefix(line, "data: ") {
+			data = strings.TrimPrefix(line, "data: ")
+			break
+		}
+	}
+	if data == "" {
+		t.Fatalf("no endpoint event received: %v", scanner.Err())
+	}
+
+	endpoint, err := url.Parse(data)
+	if err != nil {
+		t.Fatalf("endpoint %q is not a valid URL: %v", data, err)
+	}
+	query := endpoint.Query()
+	if got := query["user_id"]; !reflect.DeepEqual(got, []string{userID}) {
+		t.Errorf("endpoint %q: user_id = %q, want %q", data, got, []string{userID})
+	}
+	if query.Get("sessionID") == "" {
+		t.Errorf("endpoint %q has no sessionID", data)
 	}
 }
