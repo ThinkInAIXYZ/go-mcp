@@ -8,3 +8,11 @@ References: https://github.com/ThinkInAIXYZ/mcp-servers
 ```bash
 FLOO_KEY=<your Floo API key> go run ./examples/floo_client
 ```
+
+## Magic Hour client
+
+[`magic_hour_client`](./magic_hour_client) connects to the remote [Magic Hour](https://docs.magichour.ai/integration/model-context-protocol) MCP server over Streamable HTTP, lists its tools and calls `get_account_info`, which does not spend credits. [Magic Hour](https://magichour.ai) generates and edits images, video and audio.
+
+```bash
+MAGIC_HOUR_API_KEY=<your Magic Hour API key> go run ./examples/magic_hour_client
+```
