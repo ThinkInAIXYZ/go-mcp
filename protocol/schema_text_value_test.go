@@ -2,6 +2,7 @@ package protocol
 
 import (
 	"encoding/hex"
+	"encoding/json"
 	"fmt"
 	"net"
 	"net/netip"
@@ -120,11 +121,22 @@ func TestGenerateSchemaFromReqStructTextValueEnumAndDefault(t *testing.T) {
 		t.Errorf("next = %+v, want enum [\"3\" \"4\"] default \"3\"", next)
 	}
 
+	// what json.Marshal writes passes validation and decodes to the same value
+	four := levelText(4)
+	args, err := json.Marshal(textValueTagsRequest{Level: 2, Next: &four})
+	if err != nil {
+		t.Fatalf("json.Marshal() error = %v", err)
+	}
 	var req textValueTagsRequest
-	if err := VerifyAndUnmarshal([]byte(`{"level":"2","next":"4"}`), &req); err != nil {
-		t.Fatalf("VerifyAndUnmarshal() error = %v", err)
+	if err := VerifyAndUnmarshal(args, &req); err != nil {
+		t.Fatalf("VerifyAndUnmarshal(%s) error = %v", args, err)
 	}
 	if req.Level != 2 || req.Next == nil || *req.Next != 4 {
 		t.Errorf("Level = %v, Next = %v", req.Level, req.Next)
+	}
+
+	// a value outside the enum is still rejected
+	if err := VerifyAndUnmarshal([]byte(`{"level":"3"}`), &req); err == nil {
+		t.Error(`VerifyAndUnmarshal() accepted "3" for enum "1,2"`)
 	}
 }
