@@ -1,11 +1,13 @@
 package protocol
 
 import (
+	"encoding"
 	"encoding/json"
 	"fmt"
 	"reflect"
 	"strconv"
 	"strings"
+	"time"
 
 	"github.com/ThinkInAIXYZ/go-mcp/pkg"
 )
@@ -179,6 +181,13 @@ func reflectSchemaByObject(t reflect.Type, path map[reflect.Type]bool) (*Propert
 			requiredFields = append(requiredFields, jsonTag)
 		}
 
+		// a type read from a JSON string (time.Time, net.IP, ...) takes its enum
+		// entries and default as the tag text, whatever kind it has underneath
+		kind := field.Type.Kind()
+		if isTextValue(derefType(field.Type)) {
+			kind = reflect.String
+		}
+
 		if v := field.Tag.Get("enum"); v != "" {
 			enumStrings := strings.Split(v, ",")
 			enumValues := make([]any, len(enumStrings))
@@ -187,7 +196,7 @@ func reflectSchemaByObject(t reflect.Type, path map[reflect.Type]bool) (*Propert
 				value = strings.TrimSpace(value)
 
 				// Convert string values to appropriate types based on field type
-				switch field.Type.Kind() {
+				switch kind {
 				case reflect.String:
 					enumValues[j] = value
 				case reflect.Int, reflect.Int8, reflect.Int16, reflect.Int32, reflect.Int64:
@@ -224,7 +233,7 @@ func reflectSchemaByObject(t reflect.Type, path map[reflect.Type]bool) (*Propert
 		// Handle default value
 		if defaultValue := field.Tag.Get("default"); defaultValue != "" {
 			// Convert string value to appropriate type based on field type
-			switch field.Type.Kind() {
+			switch kind {
 			case reflect.String:
 				item.Default = defaultValue
 			case reflect.Int, reflect.Int8, reflect.Int16, reflect.Int32, reflect.Int64:
@@ -317,6 +326,11 @@ func reflectSchemaByType(t reflect.Type, path map[reflect.Type]bool) (*Property,
 
 	s := &Property{}
 
+	if isTextValue(t) {
+		s.Type = PropertyType{String}
+		return s, nil
+	}
+
 	switch t.Kind() {
 	case reflect.String:
 		s.Type = PropertyType{String}
@@ -362,6 +376,39 @@ func reflectSchemaByType(t reflect.Type, path map[reflect.Type]bool) (*Property,
 	default:
 	}
 	return s, nil
+}
+
+var (
+	timeType            = reflect.TypeOf(time.Time{})
+	jsonMarshalerType   = reflect.TypeOf((*json.Marshaler)(nil)).Elem()
+	jsonUnmarshalerType = reflect.TypeOf((*json.Unmarshaler)(nil)).Elem()
+	textMarshalerType   = reflect.TypeOf((*encoding.TextMarshaler)(nil)).Elem()
+	textUnmarshalerType = reflect.TypeOf((*encoding.TextUnmarshaler)(nil)).Elem()
+)
+
+// derefType returns the type a pointer type points to, or t itself.
+func derefType(t reflect.Type) reflect.Type {
+	if t.Kind() == reflect.Ptr {
+		return t.Elem()
+	}
+	return t
+}
+
+// isTextValue reports whether encoding/json reads t from a JSON string although
+// its kind is not string: time.Time, and types such as net.IP, netip.Addr or a
+// UUID array that convert themselves with MarshalText and UnmarshalText. Reading
+// them by kind advertises an object or an array that the decoder then rejects.
+// A type with its own MarshalJSON or UnmarshalJSON can produce any JSON, so it
+// keeps the schema of its kind.
+func isTextValue(t reflect.Type) bool {
+	if t == timeType {
+		return true
+	}
+	p := reflect.PointerTo(t)
+	if p.Implements(jsonMarshalerType) || p.Implements(jsonUnmarshalerType) {
+		return false
+	}
+	return p.Implements(textMarshalerType) && p.Implements(textUnmarshalerType)
 }
 
 // isQuotable reports whether encoding/json applies the ",string" tag option to a
