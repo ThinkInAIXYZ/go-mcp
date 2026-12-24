@@ -104,6 +104,7 @@ func (t *stdioServerTransport) startReceive(ctx context.Context) {
 				return
 			}
 			t.logger.Errorf("client receive unexpected error reading input: %v", err)
+			return
 		}
 		line = bytes.TrimRight(line, "\n")
 
