@@ -250,10 +250,12 @@ func (t *sseServerTransport) handleSSE(w http.ResponseWriter, r *http.Request) {
 	sessionID := t.sessionManager.CreateSession(r.Context())
 	defer t.sessionManager.CloseSession(sessionID)
 
-	uri := fmt.Sprintf("%s?sessionID=%s", t.messageEndpointURL, sessionID)
+	// Escape the values, so that a copied value holding '&', '+', '%' or a space
+	// reaches the message endpoint unchanged.
+	uri := fmt.Sprintf("%s?sessionID=%s", t.messageEndpointURL, url.QueryEscape(sessionID))
 
 	for _, key := range t.copyParamKeys {
-		uri += fmt.Sprintf("&%s=%s", key, r.URL.Query().Get(key))
+		uri += fmt.Sprintf("&%s=%s", url.QueryEscape(key), url.QueryEscape(r.URL.Query().Get(key)))
 	}
 
 	// Send the initial endpoint event
