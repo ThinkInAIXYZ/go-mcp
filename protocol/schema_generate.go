@@ -7,9 +7,8 @@ import (
 	"reflect"
 	"strconv"
 	"strings"
+	"sync"
 	"time"
-
-	"github.com/ThinkInAIXYZ/go-mcp/pkg"
 )
 
 type DataType string
@@ -84,7 +83,9 @@ type Property struct {
 	Default any `json:"default,omitempty"`
 }
 
-var schemaCache = pkg.SyncMap[*InputSchema]{}
+// schemaCache maps a reflect.Type to its *InputSchema. The type itself is the key because
+// types declared in different functions of a package can have the same path and name.
+var schemaCache sync.Map
 
 func generateSchemaFromReqStruct(v any) (*InputSchema, error) {
 	t := reflect.TypeOf(v)
@@ -95,9 +96,8 @@ func generateSchemaFromReqStruct(v any) (*InputSchema, error) {
 		t = t.Elem()
 	}
 
-	typeUID := getTypeUUID(t)
-	if schema, ok := schemaCache.Load(typeUID); ok {
-		return schema, nil
+	if schema, ok := schemaCache.Load(t); ok {
+		return schema.(*InputSchema), nil
 	}
 
 	schema := &InputSchema{Type: Object}
@@ -110,16 +110,8 @@ func generateSchemaFromReqStruct(v any) (*InputSchema, error) {
 	schema.Properties = property.Properties
 	schema.Required = property.Required
 
-	schemaCache.Store(typeUID, schema)
+	schemaCache.Store(t, schema)
 	return schema, nil
-}
-
-func getTypeUUID(t reflect.Type) string {
-	if t.PkgPath() != "" && t.Name() != "" {
-		return t.PkgPath() + "." + t.Name()
-	}
-	// fallback for unnamed types (like anonymous struct)
-	return t.String()
 }
 
 func reflectSchemaByObject(t reflect.Type, path map[reflect.Type]bool) (*Property, error) {
