@@ -2,14 +2,17 @@ package session
 
 import (
 	"context"
+	"strings"
 	"time"
+
+	"github.com/google/uuid"
 
 	"github.com/ThinkInAIXYZ/go-mcp/pkg"
 )
 
 type Manager struct {
 	activeSessions pkg.SyncMap[*State]
-	closedSessions pkg.SyncMap[struct{}]
+	sessionIDs     pkg.SyncMap[struct{}] // every ID given to a session, open or closed
 
 	stopHeartbeat chan struct{}
 
@@ -40,9 +43,23 @@ func (m *Manager) SetLogger(logger pkg.Logger) {
 
 func (m *Manager) CreateSession(ctx context.Context) string {
 	sessionID := m.genSessionID(ctx)
-	state := NewState()
-	m.activeSessions.Store(sessionID, state)
+	usable := isValidSessionID(sessionID)
+	if usable {
+		_, used := m.sessionIDs.LoadOrStore(sessionID, struct{}{})
+		usable = !used
+	}
+	if !usable {
+		m.logger.Warnf("the generated session id is invalid or already used, a random one replaces it")
+		sessionID = uuid.NewString()
+		m.sessionIDs.Store(sessionID, struct{}{})
+	}
+	m.activeSessions.Store(sessionID, NewState())
 	return sessionID
+}
+
+// isValidSessionID reports whether sessionID is not empty and holds only visible ASCII characters, as MCP requires.
+func isValidSessionID(sessionID string) bool {
+	return sessionID != "" && strings.IndexFunc(sessionID, func(r rune) bool { return r < '!' || r > '~' }) == -1
 }
 
 func (m *Manager) IsActiveSession(sessionID string) bool {
@@ -51,8 +68,8 @@ func (m *Manager) IsActiveSession(sessionID string) bool {
 }
 
 func (m *Manager) IsClosedSession(sessionID string) bool {
-	_, has := m.closedSessions.Load(sessionID)
-	return has
+	_, has := m.sessionIDs.Load(sessionID)
+	return has && !m.IsActiveSession(sessionID)
 }
 
 func (m *Manager) GetSession(sessionID string) (*State, bool) {
@@ -105,7 +122,6 @@ func (m *Manager) CloseSession(sessionID string) {
 		return
 	}
 	state.Close()
-	m.closedSessions.Store(sessionID, struct{}{})
 }
 
 func (m *Manager) CloseAllSessions() {
