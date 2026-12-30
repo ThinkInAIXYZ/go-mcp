@@ -88,6 +88,10 @@ func WithPagination(limit int) Option {
 	}
 }
 
+// WithGenSessionIDFunc sets the function that gives each new session its ID. Stateless mode has no sessions and never calls it.
+// It can be called concurrently and should return quickly; on stdio its context holds no request values.
+// The ID must hold only visible ASCII characters and be new to this server: an ID that an open or a closed session
+// already had is not used again. The session gets a random UUID instead, also when the function panics.
 func WithGenSessionIDFunc(genSessionID func(context.Context) string) Option {
 	return func(s *Server) {
 		s.genSessionID = genSessionID
@@ -140,7 +144,7 @@ func NewServer(t transport.ServerTransport, opts ...Option) (*Server, error) {
 
 	t.SetReceiver(transport.ServerReceiverF(server.receive))
 
-	server.sessionManager = session.NewManager(server.sessionDetection, server.genSessionID)
+	server.sessionManager = session.NewManager(server.sessionDetection, server.newSessionID)
 
 	for _, opt := range opts {
 		opt(server)
@@ -151,6 +155,13 @@ func NewServer(t transport.ServerTransport, opts ...Option) (*Server, error) {
 	t.SetSessionManager(server.sessionManager)
 
 	return server, nil
+}
+
+// newSessionID reads genSessionID when a session starts, after the options are applied. It returns "" if the function panics.
+func (server *Server) newSessionID(ctx context.Context) string {
+	defer pkg.Recover()
+
+	return server.genSessionID(ctx)
 }
 
 func (server *Server) Run() error {
