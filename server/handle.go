@@ -16,13 +16,26 @@ import (
 // It keeps that case apart from a handler error that also wraps pkg.ErrServerNotSupport.
 var errCapabilityNotDeclared = fmt.Errorf("%w", pkg.ErrServerNotSupport)
 
+// decodeRequiredParams rejects null, which otherwise unmarshals successfully
+// into a nil request pointer.
+func decodeRequiredParams[T any](rawParams json.RawMessage) (*T, error) {
+	var request *T
+	if err := pkg.JSONUnmarshal(rawParams, &request); err != nil {
+		return nil, err
+	}
+	if request == nil {
+		return nil, fmt.Errorf("%w: required parameters must be an object", pkg.ErrJSONUnmarshal)
+	}
+	return request, nil
+}
+
 func (server *Server) handleRequestWithPing() (*protocol.PingResult, error) {
 	return protocol.NewPingResult(), nil
 }
 
 func (server *Server) handleRequestWithInitialize(ctx context.Context, sessionID string, rawParams json.RawMessage) (*protocol.InitializeResult, error) {
-	var request *protocol.InitializeRequest
-	if err := pkg.JSONUnmarshal(rawParams, &request); err != nil {
+	request, err := decodeRequiredParams[protocol.InitializeRequest](rawParams)
+	if err != nil {
 		return nil, err
 	}
 
@@ -83,8 +96,8 @@ func (server *Server) handleRequestWithGetPrompt(ctx context.Context, rawParams 
 		return nil, errCapabilityNotDeclared
 	}
 
-	var request *protocol.GetPromptRequest
-	if err := pkg.JSONUnmarshal(rawParams, &request); err != nil {
+	request, err := decodeRequiredParams[protocol.GetPromptRequest](rawParams)
+	if err != nil {
 		return nil, err
 	}
 
@@ -158,8 +171,8 @@ func (server *Server) handleRequestWithReadResource(ctx context.Context, rawPara
 		return nil, errCapabilityNotDeclared
 	}
 
-	var request *protocol.ReadResourceRequest
-	if err := pkg.JSONUnmarshal(rawParams, &request); err != nil {
+	request, err := decodeRequiredParams[protocol.ReadResourceRequest](rawParams)
+	if err != nil {
 		return nil, err
 	}
 
@@ -192,8 +205,8 @@ func (server *Server) handleRequestWithSubscribeResourceChange(sessionID string,
 		return nil, errCapabilityNotDeclared
 	}
 
-	var request *protocol.SubscribeRequest
-	if err := pkg.JSONUnmarshal(rawParams, &request); err != nil {
+	request, err := decodeRequiredParams[protocol.SubscribeRequest](rawParams)
+	if err != nil {
 		return nil, err
 	}
 
@@ -210,8 +223,8 @@ func (server *Server) handleRequestWithUnSubscribeResourceChange(sessionID strin
 		return nil, errCapabilityNotDeclared
 	}
 
-	var request *protocol.UnsubscribeRequest
-	if err := pkg.JSONUnmarshal(rawParams, &request); err != nil {
+	request, err := decodeRequiredParams[protocol.UnsubscribeRequest](rawParams)
+	if err != nil {
 		return nil, err
 	}
 
@@ -259,8 +272,8 @@ func (server *Server) handleRequestWithCallTool(ctx context.Context, rawParams j
 		return nil, errCapabilityNotDeclared
 	}
 
-	var request *protocol.CallToolRequest
-	if err := pkg.JSONUnmarshal(rawParams, &request); err != nil {
+	request, err := decodeRequiredParams[protocol.CallToolRequest](rawParams)
+	if err != nil {
 		return nil, err
 	}
 
