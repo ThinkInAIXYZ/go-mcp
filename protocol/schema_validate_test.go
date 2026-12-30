@@ -328,11 +328,11 @@ func TestVerifyAndUnmarshal(t *testing.T) {
 	}{})
 
 	// Save the schema in cache for test
-	schemaCache.Store(getTypeUUID(reflect.TypeOf(struct {
+	schemaCache.Store(reflect.TypeOf(struct {
 		Name   string `json:"name"`
 		Age    int    `json:"age,omitempty"`
 		Active bool   `json:"active"`
-	}{})), anonymousStructSchema)
+	}{}), anonymousStructSchema)
 
 	type args struct {
 		content json.RawMessage
