@@ -221,7 +221,8 @@ func (client *Client) CallTool(ctx context.Context, request *protocol.CallToolRe
 	return &result, nil
 }
 
-// CallToolWithProgressChan progressCh Used to return the progress notification, chan will close in the method after the end of the function.
+// CallToolWithProgressChan forwards progress notifications to progressCh and closes it
+// when the call returns. The progress token is local to the call.
 func (client *Client) CallToolWithProgressChan(ctx context.Context, request *protocol.CallToolRequest,
 	progressCh chan<- *protocol.ProgressNotification) (*protocol.CallToolResult, error) { //nolint:gofumpt
 
@@ -237,12 +238,14 @@ func (client *Client) CallToolWithProgressChan(ctx context.Context, request *pro
 		close(progressCh)
 	}()
 
-	if request.Meta == nil {
-		request.Meta = make(map[string]interface{})
+	call := *request
+	call.Meta = make(map[string]interface{}, len(request.Meta)+1)
+	for key, value := range request.Meta {
+		call.Meta[key] = value
 	}
-	request.Meta[protocol.ProgressTokenKey] = progressToken
+	call.Meta[protocol.ProgressTokenKey] = progressToken
 
-	return client.CallTool(ctx, request)
+	return client.CallTool(ctx, &call)
 }
 
 func (client *Client) sendNotification4Initialized(ctx context.Context) error {
