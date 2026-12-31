@@ -85,7 +85,7 @@ func (t *Tool) MarshalJSON() ([]byte, error) {
 		m["inputSchema"] = t.InputSchema
 	}
 
-	if t.OutputSchema.Properties != nil {
+	if t.OutputSchema.Type != "" || t.OutputSchema.Properties != nil {
 		m["outputSchema"] = t.OutputSchema
 	}
 
