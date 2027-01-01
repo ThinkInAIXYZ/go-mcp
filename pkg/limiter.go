@@ -12,7 +12,7 @@ type RateLimiter interface {
 
 // TokenBucketLimiter 令牌桶限速器实现
 type TokenBucketLimiter struct {
-	mu           sync.RWMutex
+	mu           sync.Mutex
 	buckets      map[string]*bucket
 	defaultLimit Rate
 	toolLimits   map[string]Rate
@@ -54,8 +54,8 @@ func (l *TokenBucketLimiter) SetToolLimit(toolName string, rate Rate) {
 
 // Allow 检查请求是否被允许
 func (l *TokenBucketLimiter) Allow(toolName string) bool {
-	l.mu.RLock()
-	defer l.mu.RUnlock()
+	l.mu.Lock()
+	defer l.mu.Unlock()
 
 	now := time.Now()
 
