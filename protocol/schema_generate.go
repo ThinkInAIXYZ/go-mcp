@@ -70,7 +70,8 @@ func (pt *PropertyType) UnmarshalJSON(data []byte) error {
 }
 
 type Property struct {
-	Type PropertyType `json:"type"`
+	// It is empty if any type is allowed.
+	Type PropertyType `json:"type,omitempty"`
 	// Description is the description of the schema.
 	Description string `json:"description,omitempty"`
 	// Items specifies which data type an array contains, if the schema type is Array.
@@ -318,6 +319,11 @@ func reflectSchemaByType(t reflect.Type, path map[reflect.Type]bool) (*Property,
 
 	s := &Property{}
 
+	if t == rawMessageType {
+		// holds any JSON value, so the schema has no type
+		return s, nil
+	}
+
 	if isTextValue(t) {
 		s.Type = PropertyType{String}
 		return s, nil
@@ -335,6 +341,9 @@ func reflectSchemaByType(t reflect.Type, path map[reflect.Type]bool) (*Property,
 		s.Type = PropertyType{Boolean}
 	case reflect.Slice, reflect.Array:
 		s.Type = PropertyType{Array}
+		if isByteSlice(t) {
+			s.Type = PropertyType{String, Array}
+		}
 		items, err := reflectSchemaByType(t.Elem(), path)
 		if err != nil {
 			return nil, err
@@ -372,6 +381,7 @@ func reflectSchemaByType(t reflect.Type, path map[reflect.Type]bool) (*Property,
 
 var (
 	timeType            = reflect.TypeOf(time.Time{})
+	rawMessageType      = reflect.TypeOf(json.RawMessage{})
 	jsonMarshalerType   = reflect.TypeOf((*json.Marshaler)(nil)).Elem()
 	jsonUnmarshalerType = reflect.TypeOf((*json.Unmarshaler)(nil)).Elem()
 	textMarshalerType   = reflect.TypeOf((*encoding.TextMarshaler)(nil)).Elem()
@@ -401,6 +411,18 @@ func isTextValue(t reflect.Type) bool {
 		return false
 	}
 	return p.Implements(textMarshalerType) && p.Implements(textUnmarshalerType)
+}
+
+// isByteSlice reports whether encoding/json writes t as a base64 string, which it
+// does for a slice of bytes unless the slice or the bytes have a JSON form of
+// their own. It reads such a slice from that string or from an array of numbers.
+func isByteSlice(t reflect.Type) bool {
+	if t.Kind() != reflect.Slice || t.Elem().Kind() != reflect.Uint8 {
+		return false
+	}
+	p, elem := reflect.PointerTo(t), reflect.PointerTo(t.Elem())
+	return !p.Implements(jsonMarshalerType) && !p.Implements(jsonUnmarshalerType) &&
+		!elem.Implements(jsonMarshalerType) && !elem.Implements(textMarshalerType)
 }
 
 // isQuotable reports whether encoding/json applies the ",string" tag option to a

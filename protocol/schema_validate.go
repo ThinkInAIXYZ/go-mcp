@@ -66,7 +66,7 @@ func unmarshalWithNumbers(content []byte) (any, error) {
 func validate(schema Property, data any) bool {
 	types := schema.Type
 	if len(types) == 0 {
-		return false
+		return true
 	}
 	if len(types) == 1 {
 		return validateWithType(types[0], schema, data)
