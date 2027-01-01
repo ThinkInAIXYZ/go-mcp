@@ -341,6 +341,9 @@ func reflectSchemaByType(t reflect.Type, path map[reflect.Type]bool) (*Property,
 		s.Type = PropertyType{Boolean}
 	case reflect.Slice, reflect.Array:
 		s.Type = PropertyType{Array}
+		if isByteSlice(t) {
+			s.Type = PropertyType{String, Array}
+		}
 		items, err := reflectSchemaByType(t.Elem(), path)
 		if err != nil {
 			return nil, err
@@ -397,7 +400,6 @@ func derefType(t reflect.Type) reflect.Type {
 // its kind is not string: time.Time, and types such as net.IP, netip.Addr or a
 // UUID array that convert themselves with MarshalText and UnmarshalText. Reading
 // them by kind advertises an object or an array that the decoder then rejects.
-// A byte slice is a JSON string as well: its base64 encoding.
 // A type with its own MarshalJSON or UnmarshalJSON can produce any JSON, so it
 // keeps the schema of its kind.
 func isTextValue(t reflect.Type) bool {
@@ -408,20 +410,19 @@ func isTextValue(t reflect.Type) bool {
 	if p.Implements(jsonMarshalerType) || p.Implements(jsonUnmarshalerType) {
 		return false
 	}
-	if p.Implements(textMarshalerType) && p.Implements(textUnmarshalerType) {
-		return true
-	}
-	return isByteSlice(t)
+	return p.Implements(textMarshalerType) && p.Implements(textUnmarshalerType)
 }
 
 // isByteSlice reports whether encoding/json writes t as a base64 string, which it
-// does for a slice of bytes unless the bytes have a JSON form of their own.
+// does for a slice of bytes unless the slice or the bytes have a JSON form of
+// their own. It reads such a slice from that string or from an array of numbers.
 func isByteSlice(t reflect.Type) bool {
 	if t.Kind() != reflect.Slice || t.Elem().Kind() != reflect.Uint8 {
 		return false
 	}
-	p := reflect.PointerTo(t.Elem())
-	return !p.Implements(jsonMarshalerType) && !p.Implements(textMarshalerType)
+	p, elem := reflect.PointerTo(t), reflect.PointerTo(t.Elem())
+	return !p.Implements(jsonMarshalerType) && !p.Implements(jsonUnmarshalerType) &&
+		!elem.Implements(jsonMarshalerType) && !elem.Implements(textMarshalerType)
 }
 
 // isQuotable reports whether encoding/json applies the ",string" tag option to a

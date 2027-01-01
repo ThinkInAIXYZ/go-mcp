@@ -26,14 +26,22 @@ func TestByteSliceSchema(t *testing.T) {
 	if err != nil {
 		t.Fatal(err)
 	}
-	// encoding/json writes an array of bytes, unlike a slice, as a JSON array
-	for name, want := range map[string]DataType{"data": String, "blob": String, "parts": Array, "hash": Array, "digits": Array} {
-		if got := schema.Properties[name].Type; !reflect.DeepEqual(got, PropertyType{want}) {
-			t.Errorf("type of %s = %v, want %v", name, got, want)
+	byteSlice := `{"type":["string","array"],"items":{"type":"integer"}}`
+	for name, want := range map[string]string{
+		"data":  byteSlice,
+		"blob":  byteSlice,
+		"parts": `{"type":"array","items":` + byteSlice + `}`,
+		// encoding/json writes an array of bytes, unlike a slice, as a JSON array
+		"hash":   `{"type":"array","items":{"type":"integer"}}`,
+		"digits": `{"type":"array","items":{"type":"integer"}}`,
+	} {
+		got, err := json.Marshal(schema.Properties[name])
+		if err != nil {
+			t.Fatal(err)
 		}
-	}
-	if got := schema.Properties["parts"].Items.Type; !reflect.DeepEqual(got, PropertyType{String}) {
-		t.Errorf("type of the items of parts = %v, want string", got)
+		if string(got) != want {
+			t.Errorf("schema of %s = %s, want %s", name, got, want)
+		}
 	}
 
 	// a client that fills in the same struct sends what the server accepts
@@ -54,6 +62,45 @@ func TestByteSliceSchema(t *testing.T) {
 	}
 	if !reflect.DeepEqual(in, out) {
 		t.Errorf("got %+v, want %+v", out, in)
+	}
+}
+
+// encoding/json reads a byte slice from base64 and from an array of numbers.
+func TestByteSliceInputFormats(t *testing.T) {
+	type nested struct {
+		Data []byte `json:"data"`
+	}
+	type request struct {
+		Data   []byte   `json:"data,omitempty"`
+		Parts  [][]byte `json:"parts,omitempty"`
+		Nested *nested  `json:"nested,omitempty"`
+	}
+	if _, err := generateSchemaFromReqStruct(request{}); err != nil {
+		t.Fatal(err)
+	}
+
+	hi := []byte("hi")
+	for arguments, want := range map[string]request{
+		`{"data":"aGk="}`:               {Data: hi},
+		`{"data":[104,105]}`:            {Data: hi},
+		`{"parts":["aGk=",[104,105]]}`:  {Parts: [][]byte{hi, hi}},
+		`{"nested":{"data":"aGk="}}`:    {Nested: &nested{Data: hi}},
+		`{"nested":{"data":[104,105]}}`: {Nested: &nested{Data: hi}},
+	} {
+		var got request
+		if err := VerifyAndUnmarshal([]byte(arguments), &got); err != nil {
+			t.Errorf("VerifyAndUnmarshal(%s): %v", arguments, err)
+		} else if !reflect.DeepEqual(got, want) {
+			t.Errorf("VerifyAndUnmarshal(%s) = %+v, want %+v", arguments, got, want)
+		}
+	}
+
+	for _, value := range []string{`"a"`, `"aGk"`, `"?"`, `[256]`, `[-1]`, `[1.5]`, `["a"]`, `[null]`, `[[1]]`, `1`, `true`, `{}`} {
+		for _, arguments := range []string{`{"data":` + value + `}`, `{"parts":[` + value + `]}`, `{"nested":{"data":` + value + `}}`} {
+			if err := VerifyAndUnmarshal([]byte(arguments), &request{}); err == nil {
+				t.Errorf("VerifyAndUnmarshal(%s) accepted invalid bytes", arguments)
+			}
+		}
 	}
 }
 
