@@ -3,7 +3,9 @@ package protocol
 import (
 	"encoding"
 	"encoding/json"
+	"errors"
 	"fmt"
+	"math"
 	"reflect"
 	"strconv"
 	"strings"
@@ -173,10 +175,12 @@ func reflectSchemaByObject(t reflect.Type, path map[reflect.Type]bool) (*Propert
 			requiredFields = append(requiredFields, jsonTag)
 		}
 
-		// a type read from a JSON string (time.Time, net.IP, ...) takes its enum
-		// entries and default as the tag text, whatever kind it has underneath
-		kind := field.Type.Kind()
-		if isTextValue(derefType(field.Type)) {
+		// a pointer takes its enum entries and default as the type it points to, and
+		// a type read from a JSON string (time.Time, net.IP, ...) as the tag text,
+		// whatever kind it has underneath
+		valueType := derefType(field.Type)
+		kind := valueType.Kind()
+		if isTextValue(valueType) {
 			kind = reflect.String
 		}
 
@@ -192,19 +196,19 @@ func reflectSchemaByObject(t reflect.Type, path map[reflect.Type]bool) (*Propert
 				case reflect.String:
 					enumValues[j] = value
 				case reflect.Int, reflect.Int8, reflect.Int16, reflect.Int32, reflect.Int64:
-					intVal, err := strconv.Atoi(value)
+					intVal, err := parseInt(value, numberBits(valueType))
 					if err != nil {
 						return nil, fmt.Errorf("enum value %q is not compatible with integer type %v", value, field.Type)
 					}
 					enumValues[j] = intVal
 				case reflect.Uint, reflect.Uint8, reflect.Uint16, reflect.Uint32, reflect.Uint64:
-					uintVal, err := strconv.ParseUint(value, 10, 64)
+					uintVal, err := strconv.ParseUint(value, 10, numberBits(valueType))
 					if err != nil {
 						return nil, fmt.Errorf("enum value %q is not compatible with unsigned integer type %v", value, field.Type)
 					}
 					enumValues[j] = uintVal
 				case reflect.Float32, reflect.Float64:
-					floatVal, err := strconv.ParseFloat(value, 64)
+					floatVal, err := parseFloat(value, numberBits(valueType))
 					if err != nil {
 						return nil, fmt.Errorf("enum value %q is not compatible with float type %v", value, field.Type)
 					}
@@ -223,46 +227,24 @@ func reflectSchemaByObject(t reflect.Type, path map[reflect.Type]bool) (*Propert
 		}
 
 		// Handle default value
-		if defaultValue := field.Tag.Get("default"); defaultValue != "" {
-			// Convert string value to appropriate type based on field type
-			switch kind {
-			case reflect.String:
-				item.Default = defaultValue
-			case reflect.Int, reflect.Int8, reflect.Int16, reflect.Int32, reflect.Int64:
-				intVal, err := strconv.Atoi(defaultValue)
-				if err != nil {
-					return nil, fmt.Errorf("default value %q is not compatible with integer type %v", defaultValue, field.Type)
-				}
-				item.Default = intVal
-			case reflect.Uint, reflect.Uint8, reflect.Uint16, reflect.Uint32, reflect.Uint64:
-				uintVal, err := strconv.ParseUint(defaultValue, 10, 64)
-				if err != nil {
-					return nil, fmt.Errorf("default value %q is not compatible with unsigned integer type %v", defaultValue, field.Type)
-				}
-				item.Default = uintVal
-			case reflect.Float32, reflect.Float64:
-				floatVal, err := strconv.ParseFloat(defaultValue, 64)
-				if err != nil {
-					return nil, fmt.Errorf("default value %q is not compatible with float type %v", defaultValue, field.Type)
-				}
-				item.Default = floatVal
-			case reflect.Bool:
-				boolVal, err := strconv.ParseBool(defaultValue)
-				if err != nil {
-					return nil, fmt.Errorf("default value %q is not compatible with boolean type %v", defaultValue, field.Type)
-				}
-				item.Default = boolVal
-			default:
-				// For complex types (arrays, objects), keep as string
-				// The consumer can parse it as needed
-				item.Default = defaultValue
+		defaultValue := field.Tag.Get("default")
+		if defaultValue != "" {
+			value, parseErr := parseDefault(kind, field.Type, defaultValue)
+			if parseErr != nil && (field.Type.Kind() != reflect.Ptr || (kind != reflect.Bool && !hasOwnDecoder(valueType) && isNumber(defaultValue))) {
+				return nil, parseErr
 			}
+			item.Default = value
 		}
 
 		if quoted {
-			if err := quoteProperty(item, field.Type); err != nil {
+			if err := quoteProperty(item); err != nil {
 				return nil, err
 			}
+		}
+
+		// a pointer's default may be text that is no number, as in default:"none": keep it
+		if defaultValue != "" && item.Default == nil {
+			item.Default = defaultValue
 		}
 	}
 
@@ -286,6 +268,92 @@ func reflectSchemaByObject(t reflect.Type, path map[reflect.Type]bool) (*Propert
 		Required:   requiredFields,
 	}
 	return property, nil
+}
+
+// parseDefault converts the text of a default tag to a value of the given kind.
+func parseDefault(kind reflect.Kind, fieldType reflect.Type, text string) (any, error) {
+	switch kind {
+	case reflect.Int, reflect.Int8, reflect.Int16, reflect.Int32, reflect.Int64:
+		intVal, err := parseInt(text, numberBits(derefType(fieldType)))
+		if err != nil {
+			return nil, fmt.Errorf("default value %q is not compatible with integer type %v", text, fieldType)
+		}
+		return intVal, nil
+	case reflect.Uint, reflect.Uint8, reflect.Uint16, reflect.Uint32, reflect.Uint64:
+		uintVal, err := strconv.ParseUint(text, 10, numberBits(derefType(fieldType)))
+		if err != nil {
+			return nil, fmt.Errorf("default value %q is not compatible with unsigned integer type %v", text, fieldType)
+		}
+		return uintVal, nil
+	case reflect.Float32, reflect.Float64:
+		floatVal, err := parseFloat(text, numberBits(derefType(fieldType)))
+		if err != nil {
+			return nil, fmt.Errorf("default value %q is not compatible with float type %v", text, fieldType)
+		}
+		return floatVal, nil
+	case reflect.Bool:
+		boolVal, err := strconv.ParseBool(text)
+		if err != nil {
+			return nil, fmt.Errorf("default value %q is not compatible with boolean type %v", text, fieldType)
+		}
+		return boolVal, nil
+	default:
+		// For strings and complex types (arrays, objects), keep as string
+		// The consumer can parse it as needed
+		return text, nil
+	}
+}
+
+// numberBits returns the size that a number in a tag of a field of type t must
+// fit. A type with its own UnmarshalJSON can read numbers that its kind cannot
+// hold, so they only have to fit the largest size.
+func numberBits(t reflect.Type) int {
+	if hasOwnDecoder(t) {
+		return reflect.TypeOf(int64(0)).Bits()
+	}
+	return t.Bits()
+}
+
+// hasOwnDecoder reports whether t reads itself from JSON with UnmarshalJSON.
+func hasOwnDecoder(t reflect.Type) bool {
+	return reflect.PointerTo(t).Implements(jsonUnmarshalerType)
+}
+
+// parseInt converts the text of an enum or default tag to an int, or to an int64
+// where int is too small for it. It refuses a number that an integer of the
+// given size cannot hold.
+func parseInt(text string, bitSize int) (any, error) {
+	i, err := strconv.ParseInt(text, 10, bitSize)
+	if err != nil {
+		return nil, err
+	}
+	if int64(int(i)) != i {
+		return i, nil
+	}
+	return int(i), nil
+}
+
+// parseFloat converts the text of an enum or default tag to a float. It refuses
+// a number that a float of the given size cannot hold, and nan and inf, which
+// JSON has no value for. The value keeps the precision of the tag: 0.1 read as a
+// float32 would be advertised as 0.10000000149011612.
+func parseFloat(text string, bitSize int) (float64, error) {
+	if _, err := strconv.ParseFloat(text, bitSize); err != nil {
+		return 0, err
+	}
+	if !isNumber(text) {
+		return 0, fmt.Errorf("%q is not a JSON number", text)
+	}
+	return strconv.ParseFloat(text, 64)
+}
+
+// isNumber reports whether text is a finite number of any size.
+func isNumber(text string) bool {
+	f, err := strconv.ParseFloat(text, 64)
+	if err != nil {
+		return errors.Is(err, strconv.ErrRange)
+	}
+	return !math.IsNaN(f) && !math.IsInf(f, 0)
 }
 
 // embeddedStruct reports whether field is flattened into its parent the way
@@ -378,10 +446,10 @@ var (
 	textUnmarshalerType = reflect.TypeOf((*encoding.TextUnmarshaler)(nil)).Elem()
 )
 
-// derefType returns the type a pointer type points to, or t itself.
+// derefType returns the type that t points to, through every pointer, or t itself.
 func derefType(t reflect.Type) reflect.Type {
-	if t.Kind() == reflect.Ptr {
-		return t.Elem()
+	for t.Kind() == reflect.Ptr {
+		t = t.Elem()
 	}
 	return t
 }
@@ -422,7 +490,7 @@ func isQuotable(t reflect.Type) bool {
 // quoteProperty rewrites the property of a field with the ",string" option,
 // which encoding/json reads from a JSON string holding the value's JSON text:
 // the type becomes string, and the enum and default values become that text.
-func quoteProperty(item *Property, t reflect.Type) error {
+func quoteProperty(item *Property) error {
 	item.Type = PropertyType{String}
 	for i, value := range item.Enum {
 		text, err := json.Marshal(value)
@@ -431,9 +499,7 @@ func quoteProperty(item *Property, t reflect.Type) error {
 		}
 		item.Enum[i] = string(text)
 	}
-	// the default of a pointer field is kept as the tag text, which is already
-	// the JSON text of a number or a boolean
-	if item.Default == nil || (t.Kind() == reflect.Ptr && t.Elem().Kind() != reflect.String) {
+	if item.Default == nil {
 		return nil
 	}
 	text, err := json.Marshal(item.Default)
