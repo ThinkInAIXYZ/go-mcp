@@ -3,6 +3,7 @@ package protocol
 import (
 	"encoding"
 	"encoding/json"
+	"errors"
 	"fmt"
 	"math"
 	"reflect"
@@ -203,19 +204,19 @@ func reflectSchemaByObject(t reflect.Type, path map[reflect.Type]bool) (*Propert
 				case reflect.String:
 					enumValues[j] = value
 				case reflect.Int, reflect.Int8, reflect.Int16, reflect.Int32, reflect.Int64:
-					intVal, err := strconv.Atoi(value)
+					intVal, err := parseInt(value, numberBits(valueType))
 					if err != nil {
 						return nil, fmt.Errorf("enum value %q is not compatible with integer type %v", value, field.Type)
 					}
 					enumValues[j] = intVal
 				case reflect.Uint, reflect.Uint8, reflect.Uint16, reflect.Uint32, reflect.Uint64:
-					uintVal, err := strconv.ParseUint(value, 10, 64)
+					uintVal, err := strconv.ParseUint(value, 10, numberBits(valueType))
 					if err != nil {
 						return nil, fmt.Errorf("enum value %q is not compatible with unsigned integer type %v", value, field.Type)
 					}
 					enumValues[j] = uintVal
 				case reflect.Float32, reflect.Float64:
-					floatVal, err := parseFloat(value, field.Type)
+					floatVal, err := parseFloat(value, numberBits(valueType))
 					if err != nil {
 						return nil, fmt.Errorf("enum value %q is not compatible with float type %v", value, field.Type)
 					}
@@ -237,7 +238,7 @@ func reflectSchemaByObject(t reflect.Type, path map[reflect.Type]bool) (*Propert
 		defaultValue := field.Tag.Get("default")
 		if defaultValue != "" {
 			value, parseErr := parseDefault(kind, field.Type, defaultValue)
-			if parseErr != nil && field.Type.Kind() != reflect.Ptr {
+			if parseErr != nil && (field.Type.Kind() != reflect.Ptr || (kind != reflect.Bool && !hasOwnDecoder(valueType) && isNumber(defaultValue))) {
 				return nil, parseErr
 			}
 			item.Default = value
@@ -249,7 +250,7 @@ func reflectSchemaByObject(t reflect.Type, path map[reflect.Type]bool) (*Propert
 			}
 		}
 
-		// a pointer's default may name no value of its type, as in default:"none": keep the text
+		// a pointer's default may be text that is no number, as in default:"none": keep it
 		if defaultValue != "" && item.Default == nil {
 			item.Default = defaultValue
 		}
@@ -281,19 +282,19 @@ func reflectSchemaByObject(t reflect.Type, path map[reflect.Type]bool) (*Propert
 func parseDefault(kind reflect.Kind, fieldType reflect.Type, text string) (any, error) {
 	switch kind {
 	case reflect.Int, reflect.Int8, reflect.Int16, reflect.Int32, reflect.Int64:
-		intVal, err := strconv.Atoi(text)
+		intVal, err := parseInt(text, numberBits(derefType(fieldType)))
 		if err != nil {
 			return nil, fmt.Errorf("default value %q is not compatible with integer type %v", text, fieldType)
 		}
 		return intVal, nil
 	case reflect.Uint, reflect.Uint8, reflect.Uint16, reflect.Uint32, reflect.Uint64:
-		uintVal, err := strconv.ParseUint(text, 10, 64)
+		uintVal, err := strconv.ParseUint(text, 10, numberBits(derefType(fieldType)))
 		if err != nil {
 			return nil, fmt.Errorf("default value %q is not compatible with unsigned integer type %v", text, fieldType)
 		}
 		return uintVal, nil
 	case reflect.Float32, reflect.Float64:
-		floatVal, err := parseFloat(text, fieldType)
+		floatVal, err := parseFloat(text, numberBits(derefType(fieldType)))
 		if err != nil {
 			return nil, fmt.Errorf("default value %q is not compatible with float type %v", text, fieldType)
 		}
@@ -311,14 +312,56 @@ func parseDefault(kind reflect.Kind, fieldType reflect.Type, text string) (any, 
 	}
 }
 
-// parseFloat converts the text of an enum or default tag to a float. For a
-// pointer field it refuses nan and inf, which JSON has no value for.
-func parseFloat(text string, fieldType reflect.Type) (float64, error) {
-	f, err := strconv.ParseFloat(text, 64)
-	if err == nil && fieldType.Kind() == reflect.Ptr && (math.IsNaN(f) || math.IsInf(f, 0)) {
+// numberBits returns the size that a number in a tag of a field of type t must
+// fit. A type with its own UnmarshalJSON can read numbers that its kind cannot
+// hold, so they only have to fit the largest size.
+func numberBits(t reflect.Type) int {
+	if hasOwnDecoder(t) {
+		return reflect.TypeOf(int64(0)).Bits()
+	}
+	return t.Bits()
+}
+
+// hasOwnDecoder reports whether t reads itself from JSON with UnmarshalJSON.
+func hasOwnDecoder(t reflect.Type) bool {
+	return reflect.PointerTo(t).Implements(jsonUnmarshalerType)
+}
+
+// parseInt converts the text of an enum or default tag to an int, or to an int64
+// where int is too small for it. It refuses a number that an integer of the
+// given size cannot hold.
+func parseInt(text string, bitSize int) (any, error) {
+	i, err := strconv.ParseInt(text, 10, bitSize)
+	if err != nil {
+		return nil, err
+	}
+	if int64(int(i)) != i {
+		return i, nil
+	}
+	return int(i), nil
+}
+
+// parseFloat converts the text of an enum or default tag to a float. It refuses
+// a number that a float of the given size cannot hold, and nan and inf, which
+// JSON has no value for. The value keeps the precision of the tag: 0.1 read as a
+// float32 would be advertised as 0.10000000149011612.
+func parseFloat(text string, bitSize int) (float64, error) {
+	if _, err := strconv.ParseFloat(text, bitSize); err != nil {
+		return 0, err
+	}
+	if !isNumber(text) {
 		return 0, fmt.Errorf("%q is not a JSON number", text)
 	}
-	return f, err
+	return strconv.ParseFloat(text, 64)
+}
+
+// isNumber reports whether text is a finite number of any size.
+func isNumber(text string) bool {
+	f, err := strconv.ParseFloat(text, 64)
+	if err != nil {
+		return errors.Is(err, strconv.ErrRange)
+	}
+	return !math.IsNaN(f) && !math.IsInf(f, 0)
 }
 
 // embeddedStruct reports whether field is flattened into its parent the way

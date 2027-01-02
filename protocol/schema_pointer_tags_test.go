@@ -78,7 +78,7 @@ func TestNewToolPointerFieldTags(t *testing.T) {
 	}
 }
 
-// Tags that do not fit the type are refused. Only an unreadable default of a pointer is kept.
+// Tags that do not fit the type are refused. Only a pointer's default that is no number is kept.
 func TestNewToolUnreadableFieldTags(t *testing.T) {
 	for name, req := range map[string]any{
 		"int default": struct {
